@@ -12,6 +12,6 @@ for (const datei of dateien) {
   }
   const { gezaehlt, echt, abweichung } = module.auswerten(aufnahme)
   console.log(
-    `${abweichung === 0 ? "ok    " : "FALSCH"} gezählt ${gezaehlt}, echt ${echt} | ${aufnahme.art} | ${aufnahme.notiz} | ${datei}`
+    `${abweichung === null ? "offen " : abweichung === 0 ? "ok    " : "FALSCH"} gezählt ${gezaehlt}, echt ${echt ?? "?"} | ${aufnahme.frames.length} Bilder | ${aufnahme.art} | ${aufnahme.notiz} | ${datei}`
   )
 }

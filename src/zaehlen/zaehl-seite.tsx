@@ -16,6 +16,7 @@ const ARME = [11, 12, 13, 14, 15, 16]
 export function ZaehlSeite() {
   const [ton, setTon] = useState<Ton | null>(null)
   const [ergebnis, setErgebnis] = useState<number | null>(null)
+  const [satz, setSatz] = useState(0)
   const frames = useRef<Frame[]>([])
   const merken = useCallback((f: Frame) => void frames.current.push(f), [])
 
@@ -28,6 +29,7 @@ export function ZaehlSeite() {
           ton.close()
           setTon(null)
           setErgebnis(anzahl)
+          setSatz((n) => n + 1)
         }}
       />
     )
@@ -43,7 +45,7 @@ export function ZaehlSeite() {
       )}
       {Aufnahme && ergebnis !== null && frames.current.length > 0 && (
         <Suspense>
-          <Aufnahme frames={frames.current} gezaehlt={ergebnis} />
+          <Aufnahme key={satz} frames={frames.current} gezaehlt={ergebnis} />
         </Suspense>
       )}
       <Position />

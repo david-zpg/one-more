@@ -65,5 +65,3 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
 }
 @media (prefers-reduced-motion: reduce) { .zahl.neu { animation: none; } }
 .aufnahme { display: grid; gap: 12px; padding: 16px; border: 2px dashed var(--leise); border-radius: 14px; font-size: 1rem; }
-.aufnahme label { display: grid; gap: 4px; }
-.aufnahme input, .aufnahme select { min-height: 44px; width: 100%; padding: 0 10px; border: 1px solid var(--leise); border-radius: 8px; background: var(--tiefer); color: var(--text); font: 1rem system-ui, sans-serif; }

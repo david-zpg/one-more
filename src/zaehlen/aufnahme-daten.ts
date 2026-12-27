@@ -4,7 +4,8 @@ import type { ExerciseDef, Frame } from "../features/rep-counter/domain/types"
 
 /** Testaufnahme: nur Körperpunkte (Seitenverhältnis schon ausgeglichen), kein Bild. */
 export type Aufnahme = {
-  echt: number
+  /** null = noch nicht nachgetragen. */
+  echt: number | null
   art: "liegestuetz" | "kein-liegestuetz"
   notiz: string
   frames: Frame[]
@@ -21,7 +22,7 @@ const istBild = (f: unknown): f is Frame => {
 
 export function pruefeAufnahme(x: unknown): Aufnahme | null {
   const { echt, art, notiz, frames } = (x ?? {}) as Partial<Aufnahme>
-  if (typeof echt !== "number" || !Number.isInteger(echt) || echt < 0) return null
+  if (echt !== null && (typeof echt !== "number" || !Number.isInteger(echt) || echt < 0)) return null
   if (art !== "liegestuetz" && art !== "kein-liegestuetz") return null
   if (typeof notiz !== "string" || !Array.isArray(frames) || !frames.every(istBild)) return null
   return { echt, art, notiz, frames }
@@ -32,5 +33,5 @@ export function auswerten({ frames, echt }: Aufnahme, def: ExerciseDef = EXERCIS
   const engine = new RepEngine(def)
   for (const f of frames) engine.step(f)
   const gezaehlt = engine.snapshot().count
-  return { gezaehlt, echt, abweichung: gezaehlt - echt }
+  return { gezaehlt, echt, abweichung: echt === null ? null : gezaehlt - echt }
 }
