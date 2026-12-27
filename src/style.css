@@ -1,70 +1,112 @@
 :root {
-  --grund: #13233a;
-  --tiefer: #0c1728;
-  --text: #f3f6fb;
-  --leise: #a9b8cf;
-  --akzent: #ff9340;
-  color-scheme: dark;
-  font-family: system-ui, sans-serif;
+  --himmel: #dfe9f2;
+  --tinte: #10233f;
+  --leise: #465a75;
+  --blau: #2457e6;
+  --hellblau: #bfd2f7;
+  --stufe: #c3d3e3;
+  --heute: #ff5a36;
+  --rand: max(24px, env(safe-area-inset-left));
+  color-scheme: light;
+  /* Die Schrift des Handys: nichts nachzuladen, und in dieser Stärke eigenständig genug. */
+  font-family: "Segoe UI Variable Display", system-ui, -apple-system, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--grund); color: var(--text); }
-h1, p { margin: 0; }
-button {
-  min-height: 56px; padding: 0 32px; border: 0; border-radius: 14px;
-  background: var(--akzent); color: var(--tiefer); font: 700 1.2rem system-ui, sans-serif;
-  touch-action: manipulation;
+body { margin: 0; background: var(--himmel); color: var(--tinte); font-size: 1.125rem; line-height: 1.4; }
+h1, p, dl, dd, ol { margin: 0; padding: 0; }
+h1 { font-size: clamp(2rem, 10.5vw, 2.7rem); line-height: 1.04; font-weight: 800; letter-spacing: -0.03em; text-wrap: balance; }
+button { min-height: 48px; border: 0; background: none; color: inherit; font: inherit; touch-action: manipulation; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--blau); outline-offset: 3px; }
+.haupt, .testdaten button, .stand button {
+  min-height: 62px; padding: 0 24px; border-radius: 12px; background: var(--tinte); color: #fff; font-size: 1.25rem; font-weight: 700;
 }
-button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.haupt:active { transform: scale(0.98); }
+.neben { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.leise, .klein { color: var(--leise); font-size: 1rem; }
 
-.start {
-  min-height: 100dvh; max-width: 30rem; margin: auto; padding: 24px;
-  display: flex; flex-direction: column; justify-content: center; gap: 20px;
-  font-size: 1.1rem; line-height: 1.45;
-}
-.start h1 { font-size: 1.9rem; line-height: 1.15; }
-.ergebnis { display: block; font-size: 6rem; line-height: 1; color: var(--akzent); }
-.klein { font-size: 0.95rem; color: var(--leise); }
-.skizze { width: 100%; max-height: 34dvh; }
-.skizze text { fill: var(--akzent); font: 600 17px system-ui, sans-serif; }
-.akzent { stroke: var(--akzent); }
-.akzent-flaeche { fill: var(--akzent); }
+/* Rahmen mit Navigation */
+.app { height: 100dvh; max-width: 34rem; margin: auto; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.app > main { min-height: 0; overflow-y: auto; padding: calc(28px + env(safe-area-inset-top)) var(--rand) 20px; }
+nav { display: flex; background: #fff; padding-bottom: env(safe-area-inset-bottom); }
+nav button { flex: 1; min-height: 64px; font-size: 1rem; border-top: 4px solid transparent; }
+nav [aria-current] { color: var(--blau); border-color: var(--blau); font-weight: 800; }
+nav button:focus-visible { outline-offset: -4px; }
 
+/* Heute */
+.heute { display: flex; flex-direction: column; }
+.heute > p { margin-top: 10px; }
+.treppe { flex: 1 1 200px; min-height: 180px; max-height: 480px; margin: auto calc(-1 * var(--rand)) 16px; display: flex; align-items: flex-end; gap: 3px; }
+.treppe i { flex: 1; background: var(--stufe); font-style: normal; }
+.treppe .leer { background: none; }
+.treppe .ja { background: var(--blau); }
+.treppe .nein { background: repeating-linear-gradient(135deg, var(--stufe) 0 5px, #fff 5px 10px); }
+.treppe .jetzt { flex: 2.9; position: relative; background: #fff; }
+.treppe b { position: absolute; inset: auto 0 0; background: var(--heute); transform-origin: bottom; animation: fuellen 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.treppe span { position: absolute; inset: auto 0 100%; padding-bottom: 4px; text-align: center; font-size: 1.25rem; font-weight: 800; }
+@keyframes fuellen { from { transform: scaleY(0); } }
+
+/* Mein Jahr und Rangliste */
+.seite { display: flex; flex-direction: column; gap: 16px; }
+.keil { flex: 1 1 180px; min-height: 140px; max-height: 340px; width: calc(100% + 2 * var(--rand)); margin: 0 calc(-1 * var(--rand)); }
+.keil .kommt { fill: var(--stufe); }
+.keil .nein { fill: #fff; }
+.keil .ja { fill: var(--blau); }
+dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 2px solid var(--stufe); }
+dd { font-weight: 800; }
+.umschalter { display: flex; border-bottom: 2px solid var(--stufe); }
+.umschalter button { flex: 1; padding: 0; text-align: left; }
+.umschalter [aria-pressed="true"] { font-weight: 800; box-shadow: 0 2px var(--blau); }
+.rang { list-style: none; display: grid; gap: 8px; }
+.rang li { position: relative; isolation: isolate; min-height: 50px; padding: 0 10px; display: grid; grid-template-columns: 30px 1fr auto; align-items: center; font-variant-numeric: tabular-nums; }
+.rang li::before { content: ""; position: absolute; z-index: -1; inset: 0 auto 0 0; width: calc(var(--anteil) * 84%); background: var(--hellblau); }
+.rang .ich::before { background: var(--heute); }
+
+/* Aufbau und Ergebnis */
+.blatt { min-height: 100dvh; max-width: 34rem; margin: auto; padding: calc(28px + env(safe-area-inset-top)) var(--rand) calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 20px; }
+.unten { margin-top: auto; display: grid; gap: 8px; }
+.skizze { width: 100%; max-height: 36dvh; }
+.skizze text { fill: var(--blau); font-size: 17px; font-weight: 700; }
+.akzent { stroke: var(--blau); }
+.akzent-flaeche { fill: var(--blau); }
+
+/* Zählen: Die Fläche füllt sich mit jedem Liegestütz. */
 .zaehlen {
   height: 100dvh; display: grid; grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
-.buehne { display: grid; place-items: center; min-width: 0; min-height: 0; background: var(--tiefer); }
+.buehne { min-width: 0; min-height: 0; background: var(--tinte); }
 .spiegel { position: relative; width: 100%; height: 100%; min-height: 0; transform: scaleX(-1); }
 /* Video und Skelett werden beide eingepasst und liegen deshalb genau übereinander. */
 .spiegel video, .spiegel canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .stand {
-  min-width: 0; min-height: 0; padding: 12px 20px 20px;
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px;
-  text-align: center;
+  position: relative; isolation: isolate; min-width: 0; min-height: 0; background: #fff;
+  padding: 8px 20px calc(16px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; text-align: center;
 }
-.stand [role="alert"] { margin: auto; max-width: 28rem; font-size: 1.25rem; line-height: 1.4; }
+.fuellung { position: absolute; z-index: -1; inset: auto 0 0; background: var(--heute); transition: height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.stand button { width: 100%; max-width: 30rem; flex: none; }
+.stand [role="alert"] { margin: auto; max-width: 28rem; font-size: 1.25rem; }
 .zahl {
-  --breite: 92vw;
-  font-size: min(38dvh, calc(var(--breite) / (var(--stellen) * 0.62)));
-  line-height: 0.95; font-weight: 800; font-variant-numeric: tabular-nums;
+  --breite: 88vw;
+  font-size: min(30dvh, calc(var(--breite) / (var(--stellen) * 0.62)));
+  line-height: 0.95; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums;
 }
-.zahl.neu { animation: gezaehlt 0.45s ease-out; }
-.hinweis { min-height: 2.5em; display: grid; place-items: center; font-size: clamp(1.2rem, 5.5vmin, 2rem); font-weight: 600; line-height: 1.2; }
-@keyframes gezaehlt { from { color: var(--akzent); } }
+.noch { font-size: clamp(1.5rem, 7vmin, 2.4rem); font-weight: 800; line-height: 1.1; }
+.hinweis { min-height: 2.4em; display: grid; place-items: center; font-size: clamp(1.15rem, 5vmin, 1.8rem); font-weight: 600; line-height: 1.2; }
 
-@media (orientation: landscape) {
-  .zaehlen { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
-  .zahl { --breite: 44vw; font-size: min(46dvh, calc(var(--breite) / (var(--stellen) * 0.62))); }
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  .start { max-width: none; display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 12px 28px; padding: 16px max(24px, env(safe-area-inset-right)); }
-  .skizze { grid-row: 1 / span 4; grid-column: 1; align-self: center; max-height: 80dvh; }
-  .start > :not(.skizze) { grid-column: 2; }
-  .ergebnis { font-size: 4rem; }
-}
-@media (prefers-reduced-motion: reduce) { .zahl.neu { animation: none; } }
-.aufnahme { display: grid; gap: 12px; padding: 16px; border: 2px dashed var(--leise); border-radius: 14px; font-size: 1rem; }
-.testdaten { display: grid; gap: 12px; margin: 0; padding: 16px; border-radius: 14px; background: var(--tiefer); font-size: 1rem; }
+.testdaten { display: grid; gap: 12px; padding: 16px; background: #fff; border-radius: 12px; font-size: 1.05rem; }
 .testdaten label { display: grid; gap: 4px; }
-.testdaten input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--leise); border-radius: 8px; background: var(--grund); color: var(--text); font: 1.2rem system-ui, sans-serif; }
+.testdaten input { min-height: 50px; width: 100%; padding: 0 12px; border: 2px solid var(--leise); border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 1.25rem; }
+.testdaten button { min-height: 52px; background: var(--blau); font-size: 1.1rem; }
+.aufnahme { display: grid; gap: 12px; padding: 16px; border: 2px dashed var(--leise); font-size: 1rem; }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .zaehlen { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  .zahl { --breite: 40vw; font-size: min(42dvh, calc(var(--breite) / (var(--stellen) * 0.62))); }
+  .stand button { min-height: 50px; }
+  .hinweis { min-height: 1.3em; font-size: 1.1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .treppe b { animation: none; }
+  .fuellung { transition: none; }
+}

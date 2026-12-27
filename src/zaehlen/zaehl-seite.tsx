@@ -1,86 +1,27 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 import type { Frame } from "../features/rep-counter/domain/types"
 import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
 import { haltWach, weiterNachPause } from "./geraet"
 import { hinweis, kameraFehler } from "./texte"
-import { TestdatenTeilen } from "./testdaten"
-import { erstelleTon } from "./ton"
 import type { Ton } from "./ton"
-
-/** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
-const MAX_BILDER = 6000
-
-/** Testwerkzeug; fehlt in der fertigen App. */
-const Aufnahme = import.meta.env.DEV ? lazy(() => import("./aufnahme")) : null
 
 /** Schultern, Ellenbogen, Handgelenke. */
 const ARME = [11, 12, 13, 14, 15, 16]
 
-export function ZaehlSeite() {
-  const [ton, setTon] = useState<Ton | null>(null)
-  const [ergebnis, setErgebnis] = useState<number | null>(null)
-  const [satz, setSatz] = useState(0)
-  const frames = useRef<Frame[]>([])
-  const merken = useCallback((f: Frame) => {
-    if (frames.current.length < MAX_BILDER) frames.current.push(f)
-  }, [])
-
-  if (ton)
-    return (
-      <Zaehlen
-        ton={ton}
-        onFrame={merken}
-        onFertig={(anzahl) => {
-          ton.close()
-          setTon(null)
-          setErgebnis(anzahl)
-          setSatz((n) => n + 1)
-        }}
-      />
-    )
-  return (
-    <main className="start">
-      {ergebnis === null ? (
-        <h1>Liegestütze zählen</h1>
-      ) : (
-        <h1>
-          <span className="ergebnis">{ergebnis}</span>
-          {ergebnis === 1 ? "Liegestütz geschafft" : "Liegestütze geschafft"}
-        </h1>
-      )}
-      {Aufnahme && ergebnis !== null && frames.current.length > 0 && (
-        <Suspense>
-          <Aufnahme key={satz} frames={frames.current} gezaehlt={ergebnis} />
-        </Suspense>
-      )}
-      {ergebnis !== null && frames.current.length > 0 && (
-        <TestdatenTeilen key={`t${satz}`} frames={frames.current} gezaehlt={ergebnis} />
-      )}
-      <Position />
-      <p>
-        Stell das Handy schräg vor dich, etwa 2 m entfernt. Dein ganzer Körper muss im Bild sein.
-      </p>
-      <button
-        onClick={() => {
-          frames.current = []
-          setTon(erstelleTon())
-        }}
-      >
-        {ergebnis === null ? "Kamera starten" : "Noch ein Satz"}
-      </button>
-      <p className="klein">Das Kamerabild bleibt auf deinem Handy.</p>
-    </main>
-  )
-}
-
 type ZaehlenProps = {
   ton: Ton
   onFrame?: (frame: Frame) => void
+  /** Wird bei jedem gezählten Liegestütz aufgerufen. */
+  onRep: () => void
+  /** Heute vor diesem Satz schon geschafft. */
+  vorher: number
+  /** Tagesziel; null beim Üben vor dem Start. */
+  ziel: number | null
   onFertig: (anzahl: number) => void
 }
 
-function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
+export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: ZaehlenProps) {
   const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
     enabled: true,
     onFrame,
@@ -107,8 +48,8 @@ function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
   const gezaehlt = useRef(0)
   useEffect(() => {
     if (count > gezaehlt.current) ton.rep()
-    gezaehlt.current = count
-  }, [count, ton])
+    for (; gezaehlt.current < count; gezaehlt.current++) onRep()
+  }, [count, ton, onRep])
 
   useEffect(() => {
     const wach = haltWach()
@@ -120,6 +61,8 @@ function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
   }, [videoRef])
 
   const video = videoRef.current
+  const summe = vorher + count
+  const noch = ziel === null ? null : Math.max(0, ziel - summe)
   return (
     <main className="zaehlen">
       <div className="buehne">
@@ -136,18 +79,22 @@ function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
         </div>
       </div>
       <div className="stand">
+        {ziel !== null && (
+          <div className="fuellung" style={{ height: `${Math.min(1, summe / ziel) * 100}%` }} />
+        )}
         {status === "error" ? (
           <p role="alert">{kameraFehler(error)}</p>
         ) : (
           <>
             <output
               key={count}
-              className={count > 0 ? "zahl neu" : "zahl"}
-              style={{ "--stellen": String(count).length } as React.CSSProperties}
-              aria-label="Gezählte Liegestütze"
+              className="zahl"
+              style={{ "--stellen": String(summe).length } as React.CSSProperties}
+              aria-label={ziel === null ? "Gezählte Liegestütze" : "Heute geschaffte Liegestütze"}
             >
-              {count}
+              {summe}
             </output>
+            {noch !== null && <p className="noch">{noch > 0 ? `Noch ${noch}` : "Stufe geschafft!"}</p>}
             <p className="hinweis" role="status">
               {hinweis(status, state, grund)}
             </p>
@@ -160,7 +107,7 @@ function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
 }
 
 /** Skizze: Person seitlich zum aufgestellten Handy. */
-function Position() {
+export function Position() {
   return (
     <svg viewBox="0 0 320 170" className="skizze" role="img" aria-label="Von oben: Du liegst quer vor dem Handy, Abstand etwa 2 Meter">
       <g fill="none" stroke="currentColor" strokeWidth="9" strokeLinecap="round">

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client"
-import { ZaehlSeite } from "./zaehlen/zaehl-seite"
+import { App } from "./challenge/app"
 import "./style.css"
 
-createRoot(document.getElementById("root")!).render(<ZaehlSeite />)
+createRoot(document.getElementById("root")!).render(<App />)
