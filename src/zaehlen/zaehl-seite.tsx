@@ -70,12 +70,29 @@ type ZaehlenProps = {
 }
 
 function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
-  const { videoRef, status, error, snapshot, grund, getLandmarks, markRender } = useRepSession({
+  const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
     exercise: "pushup",
     enabled: true,
     onFrame,
   })
   const { count, state } = snapshot
+
+  // Nur im Testserver: meldet alle 2 s, ob Kamera und Erkennung laufen.
+  const lage = useRef<unknown>(null)
+  lage.current = { status, state, count, grund, perf, fehler: error ? String(error) : null }
+  useEffect(() => {
+    if (!import.meta.env.DEV || !videoRef.current) return
+    const video = videoRef.current
+    let stop = () => {}
+    let beendet = false
+    void import("./diagnose").then(({ starteDiagnose }) => {
+      if (!beendet) stop = starteDiagnose(video, () => lage.current)
+    })
+    return () => {
+      beendet = true
+      stop()
+    }
+  }, [videoRef])
 
   const gezaehlt = useRef(0)
   useEffect(() => {
