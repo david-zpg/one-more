@@ -15,6 +15,18 @@ const play = (tilt: number, hip: (i: number) => number = () => 1) => {
 describe("Liegestütz-Lage", () => {
   it("zählt in Liegestützlage", () => expect(play(20).e.snapshot().count).toBe(1))
 
+  it("zählt auch, wenn die Kamera gestreckte Arme nur mit 150° misst", () => {
+    const e = new RepEngine(EXERCISES.pushup)
+    REP.forEach((a, i) => e.step(pushupFrame(Math.min(a, 150), 20, i * 50)))
+    expect(e.snapshot().count).toBe(1)
+  })
+
+  it("zählt halbe Liegestütze nicht", () => {
+    const e = new RepEngine(EXERCISES.pushup)
+    REP.forEach((a, i) => e.step(pushupFrame(Math.max(a, 105), 20, i * 50)))
+    expect(e.snapshot().count).toBe(0)
+  })
+
   it("zählt nicht im Stehen und nennt den Grund", () => {
     const { e, events } = play(90)
     expect(e.snapshot().count).toBe(0)
