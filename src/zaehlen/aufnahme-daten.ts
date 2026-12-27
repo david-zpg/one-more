@@ -34,3 +34,22 @@ export function auswerten({ frames, echt }: Aufnahme) {
   const gezaehlt = engine.snapshot().count
   return { gezaehlt, echt, abweichung: echt === null ? null : gezaehlt - echt }
 }
+
+const runde = (n: number | undefined) => Math.round((n ?? 0) * 1e4) / 1e4
+
+export function baueAufnahme(frames: Frame[], echt: number | null, notiz: string): Aufnahme {
+  return {
+    echt,
+    art: echt === 0 ? "kein-liegestuetz" : "liegestuetz",
+    notiz,
+    frames: frames.map(({ t, landmarks }) => ({
+      t: Math.round(t),
+      landmarks: landmarks.map((l) => ({
+        x: runde(l.x),
+        y: runde(l.y),
+        z: runde(l.z),
+        visibility: runde(l.visibility),
+      })),
+    })),
+  }
+}

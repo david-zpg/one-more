@@ -4,8 +4,12 @@ import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
 import { haltWach, weiterNachPause } from "./geraet"
 import { hinweis, kameraFehler } from "./texte"
+import { TestdatenTeilen } from "./testdaten"
 import { erstelleTon } from "./ton"
 import type { Ton } from "./ton"
+
+/** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
+const MAX_BILDER = 6000
 
 /** Testwerkzeug; fehlt in der fertigen App. */
 const Aufnahme = import.meta.env.DEV ? lazy(() => import("./aufnahme")) : null
@@ -18,13 +22,15 @@ export function ZaehlSeite() {
   const [ergebnis, setErgebnis] = useState<number | null>(null)
   const [satz, setSatz] = useState(0)
   const frames = useRef<Frame[]>([])
-  const merken = useCallback((f: Frame) => void frames.current.push(f), [])
+  const merken = useCallback((f: Frame) => {
+    if (frames.current.length < MAX_BILDER) frames.current.push(f)
+  }, [])
 
   if (ton)
     return (
       <Zaehlen
         ton={ton}
-        onFrame={Aufnahme ? merken : undefined}
+        onFrame={merken}
         onFertig={(anzahl) => {
           ton.close()
           setTon(null)
@@ -47,6 +53,9 @@ export function ZaehlSeite() {
         <Suspense>
           <Aufnahme key={satz} frames={frames.current} gezaehlt={ergebnis} />
         </Suspense>
+      )}
+      {ergebnis !== null && frames.current.length > 0 && (
+        <TestdatenTeilen key={`t${satz}`} frames={frames.current} gezaehlt={ergebnis} />
       )}
       <Position />
       <p>

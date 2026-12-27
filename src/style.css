@@ -65,3 +65,6 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
 }
 @media (prefers-reduced-motion: reduce) { .zahl.neu { animation: none; } }
 .aufnahme { display: grid; gap: 12px; padding: 16px; border: 2px dashed var(--leise); border-radius: 14px; font-size: 1rem; }
+.testdaten { display: grid; gap: 12px; margin: 0; padding: 16px; border-radius: 14px; background: var(--tiefer); font-size: 1rem; }
+.testdaten label { display: grid; gap: 4px; }
+.testdaten input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--leise); border-radius: 8px; background: var(--grund); color: var(--text); font: 1.2rem system-ui, sans-serif; }

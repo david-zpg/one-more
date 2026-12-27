@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { runnerImport } from "vite"
 
 const { module } = await runnerImport("./src/zaehlen/aufnahme-daten.ts")
-const dateien = existsSync("aufnahmen") ? readdirSync("aufnahmen").filter((d) => d.endsWith(".json")) : []
+const dateien = existsSync("aufnahmen") ? readdirSync("aufnahmen").filter((d) => /\.(json|txt)$/.test(d)) : []
 if (!dateien.length) console.log("Noch keine Aufnahmen.")
 for (const datei of dateien) {
   const aufnahme = module.pruefeAufnahme(JSON.parse(readFileSync(`aufnahmen/${datei}`, "utf8")))
