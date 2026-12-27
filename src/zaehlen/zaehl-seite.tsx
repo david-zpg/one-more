@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
+import type { Frame } from "../features/rep-counter/domain/types"
 import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
 import { haltWach, weiterNachPause } from "./geraet"
@@ -6,17 +7,23 @@ import { hinweis, kameraFehler } from "./texte"
 import { erstelleTon } from "./ton"
 import type { Ton } from "./ton"
 
+/** Testwerkzeug; fehlt in der fertigen App. */
+const Aufnahme = import.meta.env.DEV ? lazy(() => import("./aufnahme")) : null
+
 /** Schultern, Ellenbogen, Handgelenke. */
 const ARME = [11, 12, 13, 14, 15, 16]
 
 export function ZaehlSeite() {
   const [ton, setTon] = useState<Ton | null>(null)
   const [ergebnis, setErgebnis] = useState<number | null>(null)
+  const frames = useRef<Frame[]>([])
+  const merken = useCallback((f: Frame) => void frames.current.push(f), [])
 
   if (ton)
     return (
       <Zaehlen
         ton={ton}
+        onFrame={Aufnahme ? merken : undefined}
         onFertig={(anzahl) => {
           ton.close()
           setTon(null)
@@ -34,11 +41,21 @@ export function ZaehlSeite() {
           {ergebnis === 1 ? "Liegestütz geschafft" : "Liegestütze geschafft"}
         </h1>
       )}
+      {Aufnahme && ergebnis !== null && frames.current.length > 0 && (
+        <Suspense>
+          <Aufnahme frames={frames.current} gezaehlt={ergebnis} />
+        </Suspense>
+      )}
       <Position />
       <p>
         Stell das Handy seitlich neben dich, etwa 2 m entfernt. Arme und Hüfte müssen im Bild sein.
       </p>
-      <button onClick={() => setTon(erstelleTon())}>
+      <button
+        onClick={() => {
+          frames.current = []
+          setTon(erstelleTon())
+        }}
+      >
         {ergebnis === null ? "Kamera starten" : "Noch ein Satz"}
       </button>
       <p className="klein">Das Kamerabild bleibt auf deinem Handy.</p>
@@ -46,10 +63,17 @@ export function ZaehlSeite() {
   )
 }
 
-function Zaehlen({ ton, onFertig }: { ton: Ton; onFertig: (anzahl: number) => void }) {
+type ZaehlenProps = {
+  ton: Ton
+  onFrame?: (frame: Frame) => void
+  onFertig: (anzahl: number) => void
+}
+
+function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
   const { videoRef, status, error, snapshot, grund, getLandmarks, markRender } = useRepSession({
     exercise: "pushup",
     enabled: true,
+    onFrame,
   })
   const { count, state } = snapshot
 

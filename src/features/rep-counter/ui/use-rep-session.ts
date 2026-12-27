@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { Delegate, EngineEvent, ExerciseId, Landmark, Snapshot, WarnCode } from "../domain/types"
+import type { Delegate, EngineEvent, ExerciseId, Frame, Landmark, Snapshot, WarnCode } from "../domain/types"
 import type { PerfSample } from "../application/perf-tracker"
 import type { RepSession } from "../application/rep-session"
 
@@ -12,10 +12,12 @@ export type UseRepSessionOptions = {
   enabled: boolean
   /** Force a compute backend; default tries GPU first. */
   delegate?: Delegate
+  /** Jedes ausgewertete Bild; muss über Renderings hinweg gleich bleiben. */
+  onFrame?: (frame: Frame) => void
 }
 
 /** Owns the session lifecycle for a video element. Heavy modules are imported lazily so prerender never loads them. */
-export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOptions) {
+export function useRepSession({ exercise, enabled, delegate, onFrame }: UseRepSessionOptions) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const sessionRef = useRef<RepSession | null>(null)
   const [status, setStatus] = useState<SessionStatus>("idle")
@@ -51,7 +53,8 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
           exercise,
           delegate,
           listeners: {
-            onFrame: ({ landmarks: next, events, snapshot: nextSnapshot }) => {
+            onFrame: ({ frame, landmarks: next, events, snapshot: nextSnapshot }) => {
+              onFrame?.(frame)
               setLandmarks(next)
               setSnapshot(nextSnapshot)
               if (events.length) setLastEvents(events)
@@ -83,7 +86,7 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
       sessionRef.current = null
       dispose?.()
     }
-  }, [enabled, exercise, delegate, generation])
+  }, [enabled, exercise, delegate, generation, onFrame])
 
   return {
     videoRef,

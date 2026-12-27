@@ -9,6 +9,8 @@ import type { FrameScheduler, FrameSource, PoseDetector } from "./ports"
 export type { PerfSample }
 
 export type SessionFrame = {
+  /** Das Bild, wie der Zähler es bekommt (Seitenverhältnis ausgeglichen). */
+  frame: Frame
   landmarks: Landmark[] | null
   events: EngineEvent[]
   snapshot: Snapshot
@@ -118,7 +120,7 @@ export class RepSession {
     const aspect = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 1
     const frame: Frame = { t: started, landmarks: correctAspect(landmarks ?? [], aspect) }
     const events = engine.step(frame)
-    this.listeners.onFrame({ landmarks, events, snapshot: engine.snapshot() })
+    this.listeners.onFrame({ frame, landmarks, events, snapshot: engine.snapshot() })
 
     if (started - this.lastPerfAt >= PERF_INTERVAL_MS) {
       this.lastPerfAt = started
