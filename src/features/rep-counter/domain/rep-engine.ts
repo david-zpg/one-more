@@ -1,6 +1,9 @@
-import { selectAngle } from "./angles"
+import { selectAngle, torsoTilt } from "./angles"
 import { POSE_LANDMARK_COUNT } from "./types"
-import type { EngineEvent, ExerciseDef, Frame, Snapshot, State } from "./types"
+import type { EngineEvent, ExerciseDef, Frame, Snapshot, State, WarnCode } from "./types"
+
+/** Warum ein Bild nicht gewertet wird. */
+type Rejection = Exclude<WarnCode, "no_pose">
 
 const LOST_AFTER_FRAMES = 3
 const RECOVER_AFTER_FRAMES = 3
@@ -18,6 +21,7 @@ export class RepEngine {
   private lastRepAt: number | null = null
   private lowFrames = 0
   private goodFrames = 0
+  private lostReason: Rejection | null = null
 
   constructor(private readonly def: ExerciseDef) {}
 
@@ -30,6 +34,7 @@ export class RepEngine {
     this.lastRepAt = null
     this.lowFrames = 0
     this.goodFrames = 0
+    this.lostReason = null
   }
 
   /** Read-only view of current state for UI. */
@@ -44,8 +49,8 @@ export class RepEngine {
     if (this.state === "UP") this.transition("READY", t, events)
 
     const raw = this.measure(frame, events)
-    if (raw === null) {
-      this.onLowVisibility(t, events)
+    if (typeof raw === "string") {
+      this.onRejected(raw, t, events)
       return events
     }
 
@@ -56,22 +61,36 @@ export class RepEngine {
     return events
   }
 
-  private measure(frame: Frame, events: EngineEvent[]): number | null {
+  private measure(frame: Frame, events: EngineEvent[]): number | Rejection {
     if (frame.landmarks.length < POSE_LANDMARK_COUNT) {
       events.push({ type: "warning", code: "no_pose", t: frame.t })
-      return null
+      return "low_visibility"
     }
-    return selectAngle(frame, this.def.joints, this.def.minVisibility)
+    const { joints, minVisibility, maxTorsoTilt } = this.def
+    if (maxTorsoTilt !== undefined) {
+      const tilt = torsoTilt(frame, minVisibility)
+      if (tilt === null) return "low_visibility"
+      if (tilt > maxTorsoTilt) return "not_plank"
+    }
+    return selectAngle(frame, joints, minVisibility) ?? "low_visibility"
   }
 
-  private onLowVisibility(t: number, events: EngineEvent[]): void {
+  private onRejected(reason: Rejection, t: number, events: EngineEvent[]): void {
     this.lowFrames++
     this.goodFrames = 0
-    if (this.state === "LOST" || this.lowFrames < LOST_AFTER_FRAMES) return
+    if (this.state === "LOST") {
+      if (reason !== this.lostReason) {
+        this.lostReason = reason
+        events.push({ type: "warning", code: reason, t })
+      }
+      return
+    }
+    if (this.lowFrames < LOST_AFTER_FRAMES) return
+    this.lostReason = reason
     this.ema = null
     this.downAt = null
     this.transition("LOST", t, events)
-    events.push({ type: "warning", code: "low_visibility", t })
+    events.push({ type: "warning", code: reason, t })
   }
 
   private advance(angle: number, t: number, events: EngineEvent[]): void {

@@ -28,6 +28,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     upAngle: 155,
     minDwellMs: DEFAULT_DWELL_MS,
     minVisibility: DEFAULT_MIN_VISIBILITY,
+    maxTorsoTilt: 45,
     lostHint: "Turn side-on so your shoulders, elbows and wrists are in frame.",
   },
   lunge: {

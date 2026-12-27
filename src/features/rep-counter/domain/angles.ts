@@ -43,3 +43,29 @@ export function selectAngle(
   }
   return best
 }
+
+/** Bringt normierte Punkte (0..1) auf gleiche Maßstäbe, damit Winkel in jedem Bildformat stimmen. `aspect` = Breite / Höhe. */
+export function correctAspect(landmarks: Landmark[], aspect: number): Landmark[] {
+  return landmarks.map((l) => ({ ...l, x: l.x * aspect }))
+}
+
+/** [Schulter, Hüfte] je Körperseite. */
+const TORSO: [number, number][] = [
+  [11, 23],
+  [12, 24],
+]
+
+/** Neigung der Linie Schulter–Hüfte zur Waagerechten (0..90°) auf der besser sichtbaren Seite, sonst null. */
+export function torsoTilt(frame: Frame, minVisibility: number): number | null {
+  let best: number | null = null
+  let bestVisibility = minVisibility
+  for (const [s, h] of TORSO) {
+    const shoulder = frame.landmarks[s]
+    const hip = frame.landmarks[h]
+    const visibility = Math.min(shoulder.visibility, hip.visibility)
+    if (visibility < bestVisibility) continue
+    bestVisibility = visibility
+    best = Math.atan2(Math.abs(hip.y - shoulder.y), Math.abs(hip.x - shoulder.x)) * RAD_TO_DEG
+  }
+  return best
+}

@@ -1,3 +1,4 @@
+import { correctAspect } from "../domain/angles"
 import type { RepEngine } from "../domain/rep-engine"
 import type { EngineEvent, Frame, Landmark, Snapshot } from "../domain/types"
 import { shouldInfer, targetFpsFor } from "./inference-budget"
@@ -113,7 +114,9 @@ export class RepSession {
     this.perf.recordInference(inferenceMs, started)
     this.latest = landmarks
 
-    const frame: Frame = { t: started, landmarks: landmarks ?? [] }
+    const { videoWidth, videoHeight } = video
+    const aspect = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 1
+    const frame: Frame = { t: started, landmarks: correctAspect(landmarks ?? [], aspect) }
     const events = engine.step(frame)
     this.listeners.onFrame({ landmarks, events, snapshot: engine.snapshot() })
 

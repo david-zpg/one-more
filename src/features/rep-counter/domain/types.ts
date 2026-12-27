@@ -7,10 +7,12 @@ export const POSE_LANDMARK_COUNT = 33
 
 export type State = "IDLE" | "READY" | "DOWN" | "UP" | "LOST"
 
+export type WarnCode = "low_visibility" | "no_pose" | "not_plank"
+
 export type EngineEvent =
   | { type: "state"; from: State; to: State; t: number }
   | { type: "rep"; count: number; t: number; durationMs: number }
-  | { type: "warning"; code: "low_visibility" | "no_pose"; t: number }
+  | { type: "warning"; code: WarnCode; t: number }
 
 /** [a, b, c] landmark indices; the angle is measured at b. */
 export type JointTriple = [number, number, number]
@@ -26,6 +28,8 @@ export type ExerciseDef = {
   upAngle: number
   minDwellMs: number
   minVisibility: number
+  /** Größte erlaubte Rumpfneigung zur Waagerechten in Grad; ohne Angabe keine Lageprüfung. */
+  maxTorsoTilt?: number
   /** Copy shown when the engine is LOST. */
   lostHint: string
 }

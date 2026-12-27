@@ -3,7 +3,13 @@ import type { Delegate, Landmark } from "../domain/types"
 export type { Delegate }
 
 /** Structural subset of HTMLVideoElement used by the session; keeps application code DOM-free. */
-export type VideoFrameLike = { currentTime: number; paused: boolean; ended: boolean }
+export type VideoFrameLike = {
+  currentTime: number
+  paused: boolean
+  ended: boolean
+  videoWidth: number
+  videoHeight: number
+}
 
 /** Pose model adapter. `detect` is synchronous and returns 33 landmarks or null when no pose is found. */
 export interface PoseDetector {

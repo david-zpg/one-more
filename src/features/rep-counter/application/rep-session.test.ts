@@ -69,7 +69,13 @@ function setup(angles: number[], costMs = 5) {
   const scheduler = new FakeScheduler()
   const landmarks = angles.map((a) => syntheticFrame(a, 0).landmarks)
   const detector = new FakeDetector(landmarks, costMs, scheduler)
-  const video: VideoFrameLike = { currentTime: 0, paused: false, ended: false }
+  const video: VideoFrameLike = {
+    currentTime: 0,
+    paused: false,
+    ended: false,
+    videoWidth: 100,
+    videoHeight: 100,
+  }
   const frames: SessionFrame[] = []
   const perf: PerfSample[] = []
   const session = new RepSession(
@@ -139,7 +145,13 @@ describe("RepSession", () => {
   it("calls onEnded once when the video ends and stops scheduling", () => {
     let ended = 0
     const scheduler = new FakeScheduler()
-    const video: VideoFrameLike = { currentTime: 0, paused: false, ended: false }
+    const video: VideoFrameLike = {
+    currentTime: 0,
+    paused: false,
+    ended: false,
+    videoWidth: 100,
+    videoHeight: 100,
+  }
     const session = new RepSession(
       {
         source: makeSource(video),
@@ -159,7 +171,13 @@ describe("RepSession", () => {
   it("finishes on the source ended event even when no frame callback fires", () => {
     let ended = 0
     const scheduler = new FakeScheduler()
-    const video: VideoFrameLike = { currentTime: 0, paused: false, ended: false }
+    const video: VideoFrameLike = {
+    currentTime: 0,
+    paused: false,
+    ended: false,
+    videoWidth: 100,
+    videoHeight: 100,
+  }
     const emitter: EndedEmitter = { fire: () => {} }
     const session = new RepSession(
       {
@@ -176,5 +194,45 @@ describe("RepSession", () => {
     emitter.fire()
     expect(ended).toBe(1)
     session.stop()
+  })
+
+  // Rechter Winkel am Knie in echten Pixeln eines Hochformat-Bildes (480 × 640).
+  const portraitSquat = () => {
+    const landmarks = syntheticFrame(170, 0).landmarks
+    const p = (x: number, y: number) => ({ x: x / 480, y: y / 640, z: 0, visibility: 1 })
+    for (const side of [0, 1]) {
+      landmarks[23 + side] = p(100, 100)
+      landmarks[25 + side] = p(200, 200)
+      landmarks[27 + side] = p(300, 100)
+    }
+    return landmarks
+  }
+  const runPortrait = (width: number, height: number) => {
+    const scheduler = new FakeScheduler()
+    const landmarks = portraitSquat()
+    const video = { currentTime: 0.1, paused: false, ended: false, videoWidth: width, videoHeight: height }
+    const frames: SessionFrame[] = []
+    const session = new RepSession(
+      {
+        source: makeSource(video),
+        detector: new FakeDetector([landmarks], 1, scheduler),
+        scheduler,
+        engine: new RepEngine(EXERCISES.squat),
+      },
+      { onFrame: (f) => frames.push(f), onPerf: () => {} }
+    )
+    session.start()
+    scheduler.tick(40)
+    return { frames, session, landmarks }
+  }
+
+  it("corrects the aspect ratio for the engine but not for the overlay", () => {
+    const { frames, session, landmarks } = runPortrait(480, 640)
+    expect(frames[0].snapshot.angle).toBeCloseTo(90)
+    expect(session.latestLandmarks()).toEqual(landmarks)
+  })
+
+  it("falls back to a square aspect while the video size is unknown", () => {
+    expect(runPortrait(0, 0).frames[0].snapshot.angle).toBeCloseTo(106.26, 1)
   })
 })
