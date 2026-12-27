@@ -60,6 +60,19 @@ describe("PushupEngine", () => {
     expect(run(frames).count).toBe(0)
   })
 
+  it("zählt alle, wenn man beim Runtergehen erst viel näher an der Kamera ist", () => {
+    const near = Array.from({ length: 10 }, (_, i) => {
+      const f = plankFrame({ depth: 0, t: i * 50 })
+      return { t: f.t, landmarks: f.landmarks.map((l) => ({ ...l, x: l.x * 1.6, y: l.y * 1.6 })) }
+    })
+    expect(run([...near, ...rep(500), ...rep(1400), ...rep(2300)]).count).toBe(3)
+  })
+
+  it("zählt nicht, wenn man unten nur ein Stück hochkommt", () => {
+    const depths = [0, 0, 0, 0, 0.3, 0.6, 0.6, 0.6, 0.6, 0.4, 0.4, 0.4, 0.6, 0.6, 0.4, 0.4, 0.4]
+    expect(run(depths.map((depth, i) => plankFrame({ depth, t: i * 50 }))).count).toBe(0)
+  })
+
   it("verzeiht einzelne Sprünge einer verdeckten Hand", () => {
     const frames = rep()
     for (const i of [8, 9]) frames[i].landmarks[16].x += 1.2

@@ -21,7 +21,10 @@ export const PUSHUP = {
   downRatio: 0.62,
   /** … und Ellenbogen mindestens so weit gebeugt. */
   downElbow: 115,
+  /** Oben: Schulter wieder auf diesem Anteil der gestreckten Armhöhe … */
   upRatio: 0.78,
+  /** … oder deutlich über dem tiefsten Punkt. Hilft, wenn jemand vorher näher an der Kamera war. */
+  upFromBottom: 1.7,
   upElbow: 140,
   minDwellMs: 200,
   /** So weit dürfen die Füße im Bild unter den Händen liegen (Anteil der Armhöhe). */
@@ -59,6 +62,7 @@ export class PushupEngine implements Counter {
   private elbow: number | null = null
   private recent: { t: number; height: number }[] = []
   private reference = 0
+  private lowest = 0
   private hand = { x: 0, y: 0 }
   private downAt = 0
   private handShifts: number[] = []
@@ -120,6 +124,7 @@ export class PushupEngine implements Counter {
         this.reference = Math.max(...this.recent.map((r) => r.height))
         if (height > this.reference * PUSHUP.downRatio || elbow > PUSHUP.downElbow) return
         this.downAt = t
+        this.lowest = height
         this.hand = { x: pose.handX, y: pose.handY }
         this.handShifts = []
         this.knees = []
@@ -129,7 +134,13 @@ export class PushupEngine implements Counter {
       }
       case "DOWN":
         this.collect(frame, pose)
-        if (height < this.reference * PUSHUP.upRatio || elbow < PUSHUP.upElbow) return
+        this.lowest = Math.min(this.lowest, height)
+        if (elbow < PUSHUP.upElbow) return
+        if (
+          height < this.reference * PUSHUP.upRatio &&
+          height < this.lowest * PUSHUP.upFromBottom
+        )
+          return
         this.finish(t, events)
         return
       case "UP":
