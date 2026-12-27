@@ -1,3 +1,5 @@
 import { createRoot } from "react-dom/client"
+import { ZaehlSeite } from "./zaehlen/zaehl-seite"
+import "./style.css"
 
-createRoot(document.getElementById("root")!).render(<h1>Liegestütze 365</h1>)
+createRoot(document.getElementById("root")!).render(<ZaehlSeite />)

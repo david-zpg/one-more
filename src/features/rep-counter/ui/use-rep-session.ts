@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { Delegate, EngineEvent, ExerciseId, Landmark, Snapshot } from "../domain/types"
+import type { Delegate, EngineEvent, ExerciseId, Landmark, Snapshot, WarnCode } from "../domain/types"
 import type { PerfSample } from "../application/perf-tracker"
 import type { RepSession } from "../application/rep-session"
 
@@ -19,11 +19,12 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
   const videoRef = useRef<HTMLVideoElement>(null)
   const sessionRef = useRef<RepSession | null>(null)
   const [status, setStatus] = useState<SessionStatus>("idle")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY_SNAPSHOT)
   const [landmarks, setLandmarks] = useState<Landmark[] | null>(null)
   const [perf, setPerf] = useState<PerfSample | null>(null)
   const [lastEvents, setLastEvents] = useState<EngineEvent[]>([])
+  const [grund, setGrund] = useState<WarnCode | null>(null)
   const [generation, setGeneration] = useState(0)
 
   const restart = useCallback(() => setGeneration((n) => n + 1), [])
@@ -41,6 +42,7 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
     setSnapshot(EMPTY_SNAPSHOT)
     setLandmarks(null)
     setPerf(null)
+    setGrund(null)
 
     import("../infrastructure/create-session")
       .then(({ createSession }) =>
@@ -53,6 +55,8 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
               setLandmarks(next)
               setSnapshot(nextSnapshot)
               if (events.length) setLastEvents(events)
+              for (const e of events)
+                if (e.type === "warning" && e.code !== "no_pose") setGrund(e.code)
             },
             onPerf: setPerf,
             onEnded: () => setStatus("ended"),
@@ -71,7 +75,7 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
       .catch((e: unknown) => {
         if (cancelled) return
         setStatus("error")
-        setError(e instanceof Error ? e.message : String(e))
+        setError(e)
       })
 
     return () => {
@@ -89,6 +93,7 @@ export function useRepSession({ exercise, enabled, delegate }: UseRepSessionOpti
     landmarks,
     perf,
     lastEvents,
+    grund,
     restart,
     getLandmarks,
     markRender,
