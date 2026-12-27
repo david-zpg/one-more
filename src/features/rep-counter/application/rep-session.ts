@@ -1,6 +1,5 @@
 import { correctAspect } from "../domain/angles"
-import type { RepEngine } from "../domain/rep-engine"
-import type { EngineEvent, Frame, Landmark, Snapshot } from "../domain/types"
+import type { Counter, EngineEvent, Frame, Landmark, Snapshot } from "../domain/types"
 import { shouldInfer, targetFpsFor } from "./inference-budget"
 import { PerfTracker } from "./perf-tracker"
 import type { PerfSample } from "./perf-tracker"
@@ -26,7 +25,7 @@ export type SessionDeps = {
   source: FrameSource
   detector: PoseDetector
   scheduler: FrameScheduler
-  engine: RepEngine
+  engine: Counter
 }
 
 const PERF_INTERVAL_MS = 500

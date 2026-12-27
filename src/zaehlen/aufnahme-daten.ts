@@ -1,6 +1,5 @@
-import { EXERCISES } from "../features/rep-counter/domain/exercises"
-import { RepEngine } from "../features/rep-counter/domain/rep-engine"
-import type { ExerciseDef, Frame } from "../features/rep-counter/domain/types"
+import { PushupEngine } from "../features/rep-counter/domain/pushup-engine"
+import type { Frame } from "../features/rep-counter/domain/types"
 
 /** Testaufnahme: nur Körperpunkte (Seitenverhältnis schon ausgeglichen), kein Bild. */
 export type Aufnahme = {
@@ -29,8 +28,8 @@ export function pruefeAufnahme(x: unknown): Aufnahme | null {
 }
 
 /** Spielt eine Aufnahme durch den Zähler. Negative Abweichung = zu wenig gezählt. */
-export function auswerten({ frames, echt }: Aufnahme, def: ExerciseDef = EXERCISES.pushup) {
-  const engine = new RepEngine(def)
+export function auswerten({ frames, echt }: Aufnahme) {
+  const engine = new PushupEngine()
   for (const f of frames) engine.step(f)
   const gezaehlt = engine.snapshot().count
   return { gezaehlt, echt, abweichung: echt === null ? null : gezaehlt - echt }

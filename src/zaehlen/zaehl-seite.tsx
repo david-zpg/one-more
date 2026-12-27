@@ -50,7 +50,7 @@ export function ZaehlSeite() {
       )}
       <Position />
       <p>
-        Stell das Handy seitlich neben dich, etwa 2 m entfernt. Arme und Hüfte müssen im Bild sein.
+        Stell das Handy schräg vor dich, etwa 2 m entfernt. Dein ganzer Körper muss im Bild sein.
       </p>
       <button
         onClick={() => {
@@ -73,7 +73,6 @@ type ZaehlenProps = {
 
 function Zaehlen({ ton, onFrame, onFertig }: ZaehlenProps) {
   const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
-    exercise: "pushup",
     enabled: true,
     onFrame,
   })

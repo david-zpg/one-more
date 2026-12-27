@@ -3,7 +3,7 @@ import { POSE_LANDMARK_COUNT } from "./types"
 import type { EngineEvent, ExerciseDef, Frame, Snapshot, State, WarnCode } from "./types"
 
 /** Warum ein Bild nicht gewertet wird. */
-type Rejection = Exclude<WarnCode, "no_pose">
+type Rejection = Exclude<WarnCode, "no_pose" | "knees">
 
 const LOST_AFTER_FRAMES = 3
 const RECOVER_AFTER_FRAMES = 3

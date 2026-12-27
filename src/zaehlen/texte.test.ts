@@ -25,7 +25,10 @@ describe("kameraFehler", () => {
 describe("hinweis", () => {
   it.each([
     ["LOST", "not_plank", "Geh in die Liegestützposition."],
-    ["LOST", "low_visibility", "Dreh dich seitlich zur Kamera. Arme und Hüfte müssen im Bild sein."],
+    ["LOST", "low_visibility", "Arme und Beine müssen im Bild sein."],
+    ["READY", "knees", "Knie hoch! Auf den Knien zählt es nicht."],
+    ["DOWN", "knees", "Knie hoch! Auf den Knien zählt es nicht."],
+    ["LOST", "knees", "Arme und Beine müssen im Bild sein."],
     ["IDLE", null, "Streck die Arme, dann geht es los."],
     ["DOWN", null, "Hoch!"],
     ["READY", null, "Runter!"],

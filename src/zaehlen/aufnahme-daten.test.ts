@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest"
-import { pushupFrame } from "../features/rep-counter/domain/testing/pushup-frame"
+import { plankFrame } from "../features/rep-counter/domain/testing/plank-frame"
 import { auswerten, pruefeAufnahme } from "./aufnahme-daten"
 import type { Aufnahme } from "./aufnahme-daten"
 
-const REP = [170, 170, 150, 120, 95, 80, 80, 80, 80, 80, 120, 150, 170, 170, 170, 170]
+const REP = [0, 0, 0, 0, 0.2, 0.4, 0.6, 0.6, 0.6, 0.6, 0.6, 0.4, 0.2, 0, 0, 0, 0, 0]
 const gueltig: Aufnahme = {
   echt: 2,
   art: "liegestuetz",
   notiz: "",
-  frames: [...REP, ...REP].map((a, i) => pushupFrame(a, 20, i * 50)),
+  frames: [...REP, ...REP].map((depth, i) => plankFrame({ depth, t: i * 50 })),
 }
 
 describe("pruefeAufnahme", () => {

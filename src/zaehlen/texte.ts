@@ -21,6 +21,7 @@ export function kameraFehler(e: unknown): string {
 export function hinweis(status: SessionStatus, state: State, grund: WarnCode | null): string {
   if (status === "loading") return "Kamera startet …"
   if (status !== "running") return ""
+  if (grund === "knees" && state !== "LOST") return "Knie hoch! Auf den Knien zählt es nicht."
   switch (state) {
     case "IDLE":
       return "Streck die Arme, dann geht es los."
@@ -32,6 +33,6 @@ export function hinweis(status: SessionStatus, state: State, grund: WarnCode | n
     case "LOST":
       return grund === "not_plank"
         ? "Geh in die Liegestützposition."
-        : "Dreh dich seitlich zur Kamera. Arme und Hüfte müssen im Bild sein."
+        : "Arme und Beine müssen im Bild sein."
   }
 }

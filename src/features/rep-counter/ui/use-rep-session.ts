@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { Delegate, EngineEvent, ExerciseId, Frame, Landmark, Snapshot, WarnCode } from "../domain/types"
+import type { Delegate, EngineEvent, Frame, Landmark, Snapshot, WarnCode } from "../domain/types"
 import type { PerfSample } from "../application/perf-tracker"
 import type { RepSession } from "../application/rep-session"
 
@@ -8,7 +8,6 @@ export type SessionStatus = "idle" | "loading" | "running" | "error" | "ended"
 const EMPTY_SNAPSHOT: Snapshot = { state: "IDLE", count: 0, angle: null, lastRepAt: null }
 
 export type UseRepSessionOptions = {
-  exercise: ExerciseId
   enabled: boolean
   /** Force a compute backend; default tries GPU first. */
   delegate?: Delegate
@@ -17,7 +16,7 @@ export type UseRepSessionOptions = {
 }
 
 /** Owns the session lifecycle for a video element. Heavy modules are imported lazily so prerender never loads them. */
-export function useRepSession({ exercise, enabled, delegate, onFrame }: UseRepSessionOptions) {
+export function useRepSession({ enabled, delegate, onFrame }: UseRepSessionOptions) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const sessionRef = useRef<RepSession | null>(null)
   const [status, setStatus] = useState<SessionStatus>("idle")
@@ -50,7 +49,6 @@ export function useRepSession({ exercise, enabled, delegate, onFrame }: UseRepSe
       .then(({ createSession }) =>
         createSession({
           video,
-          exercise,
           delegate,
           listeners: {
             onFrame: ({ frame, landmarks: next, events, snapshot: nextSnapshot }) => {
@@ -58,8 +56,10 @@ export function useRepSession({ exercise, enabled, delegate, onFrame }: UseRepSe
               setLandmarks(next)
               setSnapshot(nextSnapshot)
               if (events.length) setLastEvents(events)
-              for (const e of events)
+              for (const e of events) {
                 if (e.type === "warning" && e.code !== "no_pose") setGrund(e.code)
+                if (e.type === "rep") setGrund(null)
+              }
             },
             onPerf: setPerf,
             onEnded: () => setStatus("ended"),
@@ -86,7 +86,7 @@ export function useRepSession({ exercise, enabled, delegate, onFrame }: UseRepSe
       sessionRef.current = null
       dispose?.()
     }
-  }, [enabled, exercise, delegate, generation, onFrame])
+  }, [enabled, delegate, generation, onFrame])
 
   return {
     videoRef,
