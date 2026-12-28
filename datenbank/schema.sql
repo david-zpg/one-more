@@ -42,6 +42,22 @@ create table if not exists privat.saetze (
   art text
 );
 create index if not exists saetze_person on privat.saetze (person, datum);
+create table if not exists privat.wettbewerbe (
+  id uuid primary key,
+  name text not null,
+  art text not null,
+  ziel integer not null,
+  plus integer not null,
+  start date not null,
+  ende date not null,
+  hoechstens integer,
+  von uuid references privat.personen on delete set null
+);
+create table if not exists privat.teilnahmen (
+  wettbewerb uuid not null references privat.wettbewerbe on delete cascade,
+  person uuid not null references privat.personen on delete cascade,
+  primary key (wettbewerb, person)
+);
 create table if not exists privat.zurufe (
   von uuid not null references privat.personen on delete cascade,
   an uuid not null references privat.personen on delete cascade,
@@ -53,6 +69,8 @@ alter table privat.bestwerte enable row level security;
 alter table privat.zurufe enable row level security;
 alter table privat.versuche enable row level security;
 alter table privat.saetze enable row level security;
+alter table privat.wettbewerbe enable row level security;
+alter table privat.teilnahmen enable row level security;
 alter table privat.einstellungen enable row level security;
 alter table privat.personen enable row level security;
 alter table privat.tage enable row level security;
@@ -211,6 +229,101 @@ begin
   end loop;
 end $$;
 
+-- Challenges. Der Stand wird immer aus den gespeicherten Tagen berechnet, so zählt jeder Satz überall und nie doppelt.
+create or replace function privat.leute(w privat.wettbewerbe, p uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'ich', x.id = p, 'heute', s.heute, 'aus', a.aus,
+    'wert', case when w.art <> 'taeglich' then s.summe when a.aus is not null then a.aus - 1
+      else greatest(0, least(w.ende - w.start + 1, privat.heute() - w.start))
+        + (privat.heute() between w.start and w.ende and s.heute >= w.ziel + (privat.heute() - w.start) * w.plus)::int end,
+    'wann', case when w.art = 'zuerst' and s.summe >= w.ziel then coalesce((
+      select min(q.fertig) from (
+        select t.beginn + t.dauer * interval '1 second' as fertig, sum(t.anzahl) over (order by t.beginn, t.id) as bisher
+        from privat.saetze t where t.person = x.id and t.datum between w.start and w.ende) q
+      where q.bisher >= w.ziel), (w.ende + 1)::timestamptz) end) order by lower(x.name)), '[]'::jsonb)
+  from privat.teilnahmen n join privat.personen x on x.id = n.person
+  cross join lateral (
+    select coalesce(sum(t.anzahl), 0) as summe, coalesce(sum(t.anzahl) filter (where t.datum = privat.heute()), 0) as heute
+    from privat.tage t where t.person = x.id and t.datum between w.start and w.ende) s
+  cross join lateral (
+    select min(i) as aus
+    from generate_series(1, case when w.art = 'taeglich' then least(w.ende - w.start + 1, privat.heute() - w.start) else 0 end) i
+    left join privat.tage t on t.person = x.id and t.datum = w.start + (i - 1)
+    where coalesce(t.anzahl, 0) < w.ziel + (i - 1) * w.plus) a
+  where n.wettbewerb = w.id
+$$;
+
+create or replace function public.wettbewerbe(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'art', w.art, 'ziel', w.ziel, 'plus', w.plus,
+      'start', w.start, 'ende', w.ende, 'max', w.hoechstens, 'von', v.name, 'meins', coalesce(w.von = p, false),
+      'dabei', exists (select 1 from privat.teilnahmen n where n.wettbewerb = w.id and n.person = p),
+      'leute', privat.leute(w, p)) order by w.start, w.name), '[]'::jsonb)
+    from privat.wettbewerbe w left join privat.personen v on v.id = w.von
+    where w.ende >= privat.heute() - 30);
+end $$;
+
+-- Die Regeln stehen danach fest, eine Funktion zum Ändern gibt es absichtlich nicht.
+create or replace function public.erstellen(code text, neu jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  i uuid; n text; a text; z int; pl int; s date; t int; m int;
+begin
+  begin
+    i := (neu->>'id')::uuid; n := btrim(regexp_replace(neu->>'name', ' +', ' ', 'g')); a := neu->>'art';
+    z := (neu->>'ziel')::int; pl := (neu->>'plus')::int; s := (neu->>'start')::date; t := (neu->>'tage')::int; m := (neu->>'max')::int;
+  exception when others then raise exception 'angaben_falsch'; end;
+  if (i is not null and n ~ '^[[:alnum:]äöüÄÖÜß !?&+.,:_-]{2,30}$' and a in ('meiste', 'zuerst', 'taeglich', 'gemeinsam')
+    and z between 1 and 1000000 and pl between 0 and 100 and (a <> 'taeglich' or z <= 1000)
+    and s >= greatest(privat.heute(), date '2027-01-01') and s <= privat.heute() + 366 and t between 1 and 366
+    and (m is null or m between 2 and 1000)) is not true then raise exception 'angaben_falsch'; end if;
+  if exists (select 1 from privat.wettbewerbe where id = i and von = p) then return; end if;
+  if (select count(*) from privat.wettbewerbe where von = p and ende >= privat.heute()) >= 10 then raise exception 'zu_viele_challenges'; end if;
+  begin
+    insert into privat.wettbewerbe values (i, n, a, z, pl, s, s + t - 1, m, p);
+  exception when unique_violation then raise exception 'angaben_falsch'; end;
+  insert into privat.teilnahmen values (i, p);
+end $$;
+
+create or replace function public.mitmachen(code text, welche uuid, dabei boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  h date := privat.heute();
+  w privat.wettbewerbe;
+begin
+  select * into w from privat.wettbewerbe where id = welche for update;
+  if w.id is null then raise exception 'challenge_weg'; end if;
+  if not dabei then
+    if h >= w.start then raise exception 'schon_begonnen'; end if;
+    delete from privat.teilnahmen where wettbewerb = w.id and person = p;
+    return;
+  end if;
+  if exists (select 1 from privat.teilnahmen where wettbewerb = w.id and person = p) then return; end if;
+  if h > w.ende or (w.art = 'taeglich' and h > w.start) then raise exception 'zu_spaet'; end if;
+  if (select count(*) from privat.teilnahmen where wettbewerb = w.id) >= w.hoechstens then raise exception 'challenge_voll'; end if;
+  insert into privat.teilnahmen values (w.id, p);
+end $$;
+
+create or replace function public.entfernen(code text, welche uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  w privat.wettbewerbe;
+begin
+  select * into w from privat.wettbewerbe where id = welche for update;
+  if w.id is null then return; end if;
+  if w.von is distinct from p then raise exception 'nicht_erlaubt'; end if;
+  if privat.heute() >= w.start and exists (select 1 from privat.teilnahmen where wettbewerb = w.id and person <> p) then
+    raise exception 'schon_begonnen';
+  end if;
+  delete from privat.wettbewerbe where id = w.id;
+end $$;
+
 -- Nimmt die eigenen Bestwerte an und gibt die der Gruppe zurück. Zeiten in Zehntelsekunden.
 create or replace function public.bestwerte(code text, neu jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -276,5 +389,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid) to anon;

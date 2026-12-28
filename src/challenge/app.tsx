@@ -17,13 +17,15 @@ import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeZurufe, istWeg, ladeKonto, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { ladeSaetze, merke, ohneGesendete } from "./saetze"
 import type { Satz } from "./saetze"
 import { beispiel, datumBerlin, lade, lage, LEER, neuStart, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
+import { fortschritt, plusTage, zustand } from "./wettbewerbe"
+import type { Wettbewerb } from "./wettbewerbe"
 
 const SPEICHER = "liegestuetze-365"
 const KONTO = "liegestuetze-365-konto"
@@ -64,6 +66,20 @@ const BEISPIEL_BESTLISTE: BestZeile[] = BEISPIEL
 const BEISPIEL_ZURUFE: Zurufe = BEISPIEL
   ? { bekommen: [{ von: "Eisenbert", zuruf: 2 }, { von: "Kniefrei", zuruf: 1 }], gesendet: { "Frau Planke": 3 } }
   : KEINE_ZURUFE
+
+const person = (name: string, wert: number, mehr: object = {}) => ({ name, wert, heute: 0, aus: null, wann: null, ich: name === "Du", ...mehr })
+const BEISPIEL_WETT: Wettbewerb[] | null = BEISPIEL
+  ? (() => {
+      const h = datumBerlin()
+      const w = { plus: 0, max: null, meins: false, dabei: true, von: "Eisenbert" }
+      return [
+        { ...w, id: "1", name: "Road to 1K", art: "zuerst", ziel: 1000, start: plusTage(h, -9), ende: plusTage(h, 20), leute: [person("Du", 367), person("Eisenbert", 412), person("Kniefrei", 120)] },
+        { ...w, id: "2", name: "Perfect Week", art: "taeglich", ziel: 20, start: plusTage(h, -3), ende: plusTage(h, 3), leute: [person("Du", 3, { heute: 14 }), person("Kniefrei", 1, { aus: 2 })] },
+        { ...w, id: "3", name: "Teamwork", art: "gemeinsam", ziel: 10000, start: plusTage(h, 2), ende: plusTage(h, 31), dabei: false, leute: [person("Frau Planke", 0), person("Eisenbert", 0)] },
+        { ...w, id: "4", name: "Weekend Warrior", art: "meiste", ziel: 1, start: plusTage(h, -8), ende: plusTage(h, -7), leute: [person("Du", 60), person("Frau Planke", 88)] },
+      ] as Wettbewerb[]
+    })()
+  : null
 
 const lies = (schluessel: string) => {
   try {
@@ -118,6 +134,8 @@ export function App() {
   const [best, setBest] = useState<Best>(() => (BEISPIEL ? BEISPIEL_BEST : ladeBest(lies(BEST))))
   const [bestliste, setBestliste] = useState(BEISPIEL_BESTLISTE)
   const [zurufe, setZurufe] = useState(BEISPIEL_ZURUFE)
+  const [wettbewerbe, setWettbewerbe] = useState(BEISPIEL_WETT)
+  const [wettFehler, setWettFehler] = useState(false)
   const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
   const [farbe, setFarbe] = useState(gemerkteFarbe)
   const frames = useRef<Frame[]>([])
@@ -172,7 +190,11 @@ export function App() {
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
-      const [b, z] = await Promise.allSettled([holeBestwerte(code, bestJetzt.current), holeZurufe(code)])
+      const [b, z, w] = await Promise.allSettled([
+        holeBestwerte(code, bestJetzt.current),
+        holeZurufe(code),
+        holeWettbewerbe(code),
+      ])
       if (codeJetzt.current !== code) return
       if (b.status === "fulfilled") {
         setBestliste(b.value)
@@ -180,6 +202,8 @@ export function App() {
         setBest((alt) => verbindeBest(alt, eigene))
       }
       if (z.status === "fulfilled") setZurufe(z.value)
+      setWettFehler(w.status === "rejected")
+      if (w.status === "fulfilled") setWettbewerbe(w.value)
     } catch (e) {
       if (codeJetzt.current === code) setOnline(istWeg(e) ? "weg" : "fehler")
     }
@@ -332,6 +356,9 @@ export function App() {
   if (ergebnis !== null) {
     const challenge = CHALLENGES.find((c) => c.art === ergebnis.art)
     const neue = erreicht.filter((a) => !ergebnis.abzeichen.includes(a.id))
+    const zaehltFuer = (wettbewerbe ?? []).filter(
+      (w) => w.dabei && zustand(w, heute) === "laeuft" && !w.leute.some((p) => p.ich && p.aus)
+    )
     const saetze = `${ergebnis.anzahl} ${ergebnis.anzahl === 1 ? "Liegestütz" : "Liegestütze"}`
     return (
       <main className="blatt">
@@ -352,6 +379,19 @@ export function App() {
           </p>
         )}
         {l.phase === "vorher" && <p>Das war zum Üben. Gezählt wird ab dem 1. Januar.</p>}
+        {ergebnis.anzahl > 0 && zaehltFuer.length > 0 && (
+          <section className="zaehlt-fuer">
+            <h2>Zählt auch für</h2>
+            <dl>
+              {zaehltFuer.map((w) => (
+                <div key={w.id}>
+                  <dt>{w.name}</dt>
+                  <dd>{fortschritt(w, heute)?.text}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         {frames.current.length > 0 && (
           <TestdatenTeilen frames={frames.current} gezaehlt={ergebnis.anzahl} />
         )}
@@ -401,6 +441,22 @@ export function App() {
           zeilen={bestliste}
           angemeldet={!!konto || BEISPIEL}
           onStart={(art) => setAufbau({ art })}
+          wettbewerbe={wettbewerbe}
+          fehler={wettFehler || online === "fehler"}
+          heute={heute}
+          onAnmelden={() => setAnmelden(true)}
+          onAktion={async (a) => {
+            if (!code) return ""
+            try {
+              if (a.art === "erstellen") await rufe("erstellen", { code, neu: a.angaben })
+              else if (a.art === "mitmachen") await rufe("mitmachen", { code, welche: a.id, dabei: a.dabei })
+              else await rufe("entfernen", { code, welche: a.id })
+              setWettbewerbe(await holeWettbewerbe(code))
+              return ""
+            } catch (e) {
+              return fehlerText(e)
+            }
+          }}
         />
       )}
       {reiter === "Rangliste" && (
@@ -434,6 +490,7 @@ export function App() {
                   setSaetze([])
                   setBestliste([])
                   setZurufe(KEINE_ZURUFE)
+                  setWettbewerbe(null)
                   setKonto(null)
                   setOnline("offen")
                   setReiter("Heute")

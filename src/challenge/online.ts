@@ -1,6 +1,7 @@
 import type { Best, BestZeile } from "./challenges"
 import type { Satz } from "./saetze"
 import type { Stand } from "./tage"
+import type { Wettbewerb } from "./wettbewerbe"
 
 /** Beides darf öffentlich sein: Die Datenbank erlaubt damit nur die freigegebenen Funktionen. */
 const ADRESSE = "https://hsndipbpcktbjcotadth.supabase.co"
@@ -48,6 +49,12 @@ const FEHLER: Record<string, string> = {
   gruppe_falsch: "Der Gruppencode stimmt nicht. Öffne am besten noch mal den Einladungslink.",
   code_falsch: "Diesen Code kenne ich nicht. Prüfe, ob du dich vertippt hast.",
   voll: "Die Gruppe ist voll.",
+  angaben_falsch: "Prüfe deine Angaben. Im Namen gehen nur Buchstaben, Ziffern und einfache Satzzeichen.",
+  zu_viele_challenges: "Du hast schon zehn laufende Challenges erstellt. Warte, bis eine beendet ist.",
+  challenge_weg: "Diese Challenge gibt es nicht mehr.",
+  challenge_voll: "Diese Challenge ist schon voll.",
+  zu_spaet: "Der Einstieg ist nicht mehr möglich.",
+  schon_begonnen: "Das geht nicht mehr, die Challenge hat schon begonnen.",
   zu_viele: "Gerade melden sich sehr viele an. Versuch es in einer Stunde noch mal.",
   kein_netz: "Keine Verbindung. Prüfe dein Internet und versuch es noch mal.",
 }
@@ -85,6 +92,8 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
 export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
   return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
 }
+
+export const holeWettbewerbe = (code: string) => rufe<Wettbewerb[]>("wettbewerbe", { code })
 
 export const sendeSaetze = (code: string, neu: Satz[]) => rufe<null>("saetze", { code, neu })
 

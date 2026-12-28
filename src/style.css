@@ -227,3 +227,22 @@ nav button { padding: 0 2px; font-size: clamp(0.85rem, 4vw, 1rem); }
 .rang .aus.ich::before { background: var(--gruen); opacity: 0.5; }
 .kalender .frei { color: var(--leise); }
 @media (max-height: 640px) { .treppe { flex-basis: 90px; min-height: 90px; } }
+
+/* Challenges mit anderen */
+h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-style: italic; }
+.wett-gruppe { display: grid; gap: 12px; padding-top: 8px; }
+.wett { display: grid; gap: 10px; padding: 16px; border-radius: 10px; background: var(--flaeche); }
+.wett header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.wett header span { color: var(--leise); font-size: 1rem; font-weight: 600; }
+.wett .haupt { min-height: 52px; }
+.wett-knoepfe { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.wett-knoepfe:empty { display: none; }
+.wett-knoepfe .neben { padding: 0; }
+.seite > .haupt { width: 100%; }
+.felder select { min-height: 58px; width: 100%; padding: 0 14px; border: 2px solid var(--leise); border-radius: 12px; background: var(--flaeche); color: inherit; font: inherit; }
+.felder select:focus-visible { outline: 3px solid var(--fokus); outline-offset: 1px; }
+.felder .haken { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.felder .haken input { width: 26px; min-height: 26px; height: 26px; accent-color: var(--gruen); }
+.vorlagen { display: flex; flex-wrap: wrap; gap: 8px; }
+.vorlagen button { padding: 0 14px; border-radius: 10px; background: var(--stufe); font-weight: 700; }
+.zaehlt-fuer dl { margin-top: 8px; }
