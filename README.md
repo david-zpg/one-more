@@ -9,4 +9,4 @@ npm run handy   # https im eigenen WLAN, mit Testaufnahmen
 npm test
 ```
 
-Grundlage ist [Rep State](https://github.com/montasim/repstate) (MIT-Lizenz, siehe `LICENSE`). Die Körpererkennung kommt von [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache-2.0).
+Grundlage ist [Rep State](https://github.com/montasim/repstate) (MIT-Lizenz, siehe `LICENSE`). Die Körpererkennung kommt von [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache-2.0), der QR-Code von [uqr](https://github.com/unjs/uqr) (MIT).
