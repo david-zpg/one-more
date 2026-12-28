@@ -42,7 +42,7 @@ export function Wettbewerbe({ liste, fehler, heute, onAktion }: Props) {
           {liste ? "Gerade keine Verbindung. Du siehst den letzten Stand." : "Die Challenges lassen sich gerade nicht laden. Prüfe dein Internet und öffne die App noch mal."}
         </p>
       )}
-      {liste?.length === 0 && <p>Noch keine Challenge. Erstell die erste, alle in der Gruppe sehen sie dann hier.</p>}
+      {liste?.length === 0 && <p>Noch keine Challenge. Erstell die erste, alle anderen sehen sie dann hier.</p>}
       {gruppen.map(
         ([titel, eintraege]) =>
           eintraege.length > 0 && (

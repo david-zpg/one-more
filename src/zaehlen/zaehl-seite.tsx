@@ -5,6 +5,7 @@ import type { Frame } from "../features/rep-counter/domain/types"
 import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
 import { haltWach, weiterNachPause } from "./geraet"
+import { uhr } from "./satz"
 import { hinweis, kameraFehler } from "./texte"
 import type { Ton } from "./ton"
 
@@ -29,11 +30,15 @@ type ZaehlenProps = {
   ziel: number | null
   /** Gesetzt, wenn der Satz eine Challenge ist. */
   art: Art | null
-  /** anzahl ist null, wenn die Kamera gar nicht erst startete; wert ist das Ergebnis der Challenge. */
-  onFertig: (anzahl: number | null, wert: number | null) => void
+  /** Der wievielte Satz heute das ist. */
+  nr: number
+  /** Date.now() am Ende des letzten Satzes. */
+  pause: number | null
+  /** anzahl ist null, wenn die Kamera gar nicht erst startete; wert ist das Ergebnis der Challenge; reps sind die Zeitpunkte. */
+  onFertig: (anzahl: number | null, wert: number | null, reps: number[]) => void
 }
 
-export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: ZaehlenProps) {
+export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onFertig }: ZaehlenProps) {
   const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
     enabled: true,
     onFrame,
@@ -59,32 +64,37 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: Za
 
   const reps = useRef<number[]>([])
   const gezaehlt = useRef(0)
+  // In einer Challenge zählt nur dieser Satz, sonst der ganze Tag.
+  const summe = art ? count : vorher + count
   useEffect(() => {
-    if (count > gezaehlt.current) ton.rep()
+    if (count > gezaehlt.current) ton.rep(summe)
     for (; gezaehlt.current < count; gezaehlt.current++) {
       reps.current.push(performance.now())
       onRep()
     }
-  }, [count, ton, onRep])
+  }, [count, summe, ton, onRep])
 
   // Challenge: Uhr weiterstellen und am Ende von selbst aufhören.
-  const [jetzt, setJetzt] = useState(0)
+  const [jetzt, setJetzt] = useState(() => performance.now())
   const start = reps.current[0] ?? null
   const stand = art && lauf(art, start, reps.current, Math.max(jetzt, start ?? 0))
   const fertigJetzt = useRef(onFertig)
   fertigJetzt.current = onFertig
   useEffect(() => {
-    if (!art) return
-    const uhr = setInterval(() => {
+    if (!art) {
+      const takt = setInterval(() => setJetzt(performance.now()), 500)
+      return () => clearInterval(takt)
+    }
+    const wecker = setInterval(() => {
       const t = performance.now()
       setJetzt(t)
       const l = lauf(art, reps.current[0] ?? null, reps.current, t)
       if (!l.fertig) return
-      clearInterval(uhr)
+      clearInterval(wecker)
       ton.ende()
-      fertigJetzt.current(gezaehlt.current, l.wert)
+      fertigJetzt.current(gezaehlt.current, l.wert, reps.current)
     }, 100)
-    return () => clearInterval(uhr)
+    return () => clearInterval(wecker)
   }, [art, ton])
 
   useEffect(() => {
@@ -97,8 +107,6 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: Za
   }, [videoRef])
 
   const video = videoRef.current
-  // In einer Challenge zählt nur dieser Satz, sonst der ganze Tag.
-  const summe = art ? count : vorher + count
   const noch = ziel === null || art ? null : Math.max(0, ziel - summe)
   const anteil = stand
     ? art === "pausenlos" && start !== null
@@ -130,6 +138,12 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: Za
           <p role="alert">{kameraFehler(error)}</p>
         ) : (
           <>
+            {!art && (
+              <p className="satz-info">
+                <span>Satz {nr}</span>
+                {start !== null ? <span>{uhr(jetzt - start)}</span> : pause !== null && <span>Pause {uhr(Date.now() - pause)}</span>}
+              </p>
+            )}
             <output
               key={count}
               className="zahl"
@@ -147,7 +161,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: Za
             </p>
           </>
         )}
-        <button onClick={() => onFertig(status === "error" ? null : count, stand?.wert ?? null)}>{status === "error" ? "Zurück" : "Fertig"}</button>
+        <button onClick={() => onFertig(status === "error" ? null : count, stand?.wert ?? null, reps.current)}>{status === "error" ? "Zurück" : "Fertig"}</button>
       </div>
     </main>
   )

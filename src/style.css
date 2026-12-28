@@ -281,3 +281,29 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 /* Bild teilen */
 .vorschau { flex: 1 1 0; min-height: 200px; position: relative; margin: 8px 2px 16px; }
 .vorschau img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; box-shadow: 0 0 0 2px var(--stufe); }
+
+/* Satznummer, Dauer und Pause */
+.satz-info { width: 100%; display: flex; justify-content: space-between; gap: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pausenuhr { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Gruppen */
+.gruppenwahl { display: flex; flex-wrap: wrap; gap: 0 20px; border-bottom: 2px solid var(--stufe); }
+.gruppenwahl button { padding: 0; overflow-wrap: anywhere; text-align: left; }
+.gruppenwahl [aria-pressed="true"] { font-weight: 800; box-shadow: 0 4px var(--gruen); }
+.gruppenwahl button:last-child { color: var(--leise); }
+.beitritt { padding-top: 24px; border-top: 2px solid var(--stufe); }
+.app > .seite > .beitritt { margin-top: 28px; }
+.qr { display: block; width: min(100%, 260px); margin: 0 auto 8px; border-radius: 10px; }
+.mitglieder { margin-top: 10px; }
+.rang.mitglieder li { grid-template-columns: 1fr; }
+.mitglieder li > button { width: 100%; min-height: 54px; padding: 0; text-align: left; }
+.mitglieder .wett-knoepfe { padding-bottom: 4px; }
+.app .seite section > dl { margin-top: 8px; }
+.daten form + p { margin-top: 14px; }
+
+/* Kleine Handys: Der Knopf muss immer ganz zu sehen sein. */
+@media (max-height: 640px) and (orientation: portrait) {
+  .zahl { font-size: min(22dvh, calc(var(--breite) / (var(--stellen) * 0.62))); }
+  .blatt { gap: 12px; padding-top: calc(16px + env(safe-area-inset-top)); }
+  .skizze { max-height: 19dvh; }
+}

@@ -58,6 +58,19 @@ create table if not exists privat.teilnahmen (
   person uuid not null references privat.personen on delete cascade,
   primary key (wettbewerb, person)
 );
+create table if not exists privat.gruppen (
+  id uuid primary key,
+  name text not null,
+  einladung text not null unique,
+  angelegt timestamptz not null default now()
+);
+create table if not exists privat.mitglieder (
+  gruppe uuid not null references privat.gruppen on delete cascade,
+  person uuid not null references privat.personen on delete cascade,
+  leitung boolean not null default false,
+  seit timestamptz not null default clock_timestamp(),
+  primary key (gruppe, person)
+);
 create table if not exists privat.zurufe (
   von uuid not null references privat.personen on delete cascade,
   an uuid not null references privat.personen on delete cascade,
@@ -71,6 +84,8 @@ alter table privat.versuche enable row level security;
 alter table privat.saetze enable row level security;
 alter table privat.wettbewerbe enable row level security;
 alter table privat.teilnahmen enable row level security;
+alter table privat.gruppen enable row level security;
+alter table privat.mitglieder enable row level security;
 alter table privat.einstellungen enable row level security;
 alter table privat.personen enable row level security;
 alter table privat.tage enable row level security;
@@ -100,6 +115,39 @@ language sql stable set search_path = '' as $$
   where coalesce(t.anzahl, 0) < i
 $$;
 
+-- Ohne Mitglieder verschwindet eine Gruppe. Fehlt die Leitung, übernimmt das älteste Mitglied.
+create or replace function privat.aufraeumen() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if not exists (select 1 from privat.mitglieder where gruppe = old.gruppe) then
+    delete from privat.gruppen where id = old.gruppe;
+  elsif not exists (select 1 from privat.mitglieder where gruppe = old.gruppe and leitung) then
+    update privat.mitglieder set leitung = true where gruppe = old.gruppe and person =
+      (select m.person from privat.mitglieder m where m.gruppe = old.gruppe order by m.seit, m.person limit 1);
+  end if;
+  return null;
+end $$;
+create or replace trigger aufraeumen after delete on privat.mitglieder
+  for each row execute function privat.aufraeumen();
+
+create or replace function privat.neue_einladung() returns text
+language sql volatile set search_path = '' as
+$$ select upper(left(replace(gen_random_uuid()::text, '-', ''), 12) || right(gen_random_uuid()::text, 4)) $$;
+
+create or replace function privat.gruppe_zu(einladung text) returns uuid
+language sql stable set search_path = '' as
+$$ select g.id from privat.gruppen g where g.einladung = upper(regexp_replace($1, '[^0-9A-Za-z]', '', 'g')) $$;
+
+create or replace function privat.aufnehmen(g uuid, p uuid) returns void
+language plpgsql set search_path = '' as $$
+begin
+  perform 1 from privat.gruppen where id = g for update;
+  if exists (select 1 from privat.mitglieder where gruppe = g and person = p) then return; end if;
+  if (select count(*) from privat.mitglieder where person = p) >= 10 then raise exception 'zu_viele_gruppen'; end if;
+  if (select count(*) from privat.mitglieder where gruppe = g) >= 200 then raise exception 'voll'; end if;
+  insert into privat.mitglieder (gruppe, person) values (g, p);
+end $$;
+
 -- Steht hier noch der Platzhalter, bleibt der bisherige Gruppencode gültig.
 do $$ begin
   if 'HIER_GRUPPENCODE' <> 'HIER_' || 'GRUPPENCODE' then
@@ -115,20 +163,27 @@ language plpgsql security definer set search_path = '' as $$
 declare
   n text := btrim(regexp_replace(coalesce(spitzname, ''), ' +', ' ', 'g'));
   h text := privat.hash(code);
+  g uuid := privat.gruppe_zu(gruppe);
+  p uuid;
 begin
-  if not exists (select 1 from privat.einstellungen where gruppencode_hash = privat.hash(gruppe)) then
+  -- Der allgemeine Code und die Einladung einer Gruppe gelten beide.
+  if g is null and not exists (select 1 from privat.einstellungen where gruppencode_hash = privat.hash(gruppe)) then
     raise exception 'gruppe_falsch';
   end if;
   if n !~ '^[[:alnum:]äöüÄÖÜß ._-]{2,20}$' then raise exception 'name_ungueltig'; end if;
   if length(regexp_replace(coalesce(code, ''), '[^0-9A-Za-z]', '', 'g')) < 16 then raise exception 'code_falsch'; end if;
   begin
-    update privat.personen set name = n where code_hash = h;
-    if found then return; end if;
+    update privat.personen set name = n where code_hash = h returning id into p;
+    if found then
+      if g is not null then perform privat.aufnehmen(g, p); end if;
+      return;
+    end if;
     if (select count(*) from privat.personen) >= 1000 then raise exception 'voll'; end if;
     if (select count(*) from privat.personen where angelegt > now() - interval '1 hour') >= 100 then
       raise exception 'zu_viele';
     end if;
-    insert into privat.personen (name, code_hash) values (n, h);
+    insert into privat.personen (name, code_hash) values (n, h) returning id into p;
+    if g is not null then perform privat.aufnehmen(g, p); end if;
   exception when unique_violation then raise exception 'name_vergeben';
   end;
 end $$;
@@ -343,6 +398,116 @@ begin
   delete from privat.wettbewerbe where id = w.id;
 end $$;
 
+-- Gruppen: Nur Mitglieder sehen sie. Die Einladung ist der Schlüssel zum Beitreten.
+create or replace function public.gruppen(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name,
+      'einladung', regexp_replace(g.einladung, '(.{4})(?=.)', '\1-', 'g'), 'leitung', ich.leitung,
+      'leute', (select jsonb_agg(jsonb_build_object('name', x.name, 'ich', x.id = p, 'leitung', m.leitung) order by lower(x.name))
+        from privat.mitglieder m join privat.personen x on x.id = m.person where m.gruppe = g.id),
+      'rekorde', jsonb_build_object(
+        'satz', (select jsonb_build_object('name', q.name, 'wert', q.wert) from (
+          select x.name, greatest((select b.wert from privat.bestwerte b where b.person = x.id and b.art = 'satz'),
+            (select max(s.anzahl) from privat.saetze s where s.person = x.id)) as wert
+          from privat.mitglieder m join privat.personen x on x.id = m.person where m.gruppe = g.id) q
+          where q.wert is not null order by q.wert desc, lower(q.name) limit 1),
+        'tag', (select jsonb_build_object('name', x.name, 'wert', t.anzahl, 'datum', t.datum)
+          from privat.mitglieder m join privat.personen x on x.id = m.person join privat.tage t on t.person = x.id
+          where m.gruppe = g.id order by t.anzahl desc, t.datum, lower(x.name) limit 1),
+        'gemeinsam', (select jsonb_build_object('wert', sum(t.anzahl), 'datum', t.datum)
+          from privat.mitglieder m join privat.tage t on t.person = m.person
+          where m.gruppe = g.id group by t.datum order by sum(t.anzahl) desc, t.datum limit 1))
+      ) order by lower(g.name), g.id), '[]'::jsonb)
+    from privat.gruppen g join privat.mitglieder ich on ich.gruppe = g.id and ich.person = p);
+end $$;
+
+-- Zeigt vor dem Beitreten, um welche Gruppe es geht.
+create or replace function public.einladung(code text, einladung text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  i uuid := privat.gruppe_zu(einladung);
+begin
+  return (
+    select jsonb_build_object('name', g.name,
+      'leute', (select count(*) from privat.mitglieder m where m.gruppe = g.id),
+      'dabei', exists (select 1 from privat.mitglieder m where m.gruppe = g.id and m.person = p))
+    from privat.gruppen g where g.id = i);
+end $$;
+
+create or replace function privat.gruppenname(name text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare n text := btrim(regexp_replace(name, ' +', ' ', 'g'));
+begin
+  if (n ~ '^[[:alnum:]äöüÄÖÜß !?&+.,:_-]{2,30}$') is not true then raise exception 'angaben_falsch'; end if;
+  return n;
+end $$;
+
+create or replace function public.gruppe_erstellen(code text, id uuid, name text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  n text := privat.gruppenname(name);
+begin
+  if $2 is null then raise exception 'angaben_falsch'; end if;
+  if exists (select 1 from privat.mitglieder m where m.gruppe = $2 and m.person = p) then return; end if;
+  if exists (select 1 from privat.gruppen g where g.id = $2) then raise exception 'angaben_falsch'; end if;
+  insert into privat.gruppen (id, name, einladung) values ($2, n, privat.neue_einladung());
+  perform privat.aufnehmen($2, p);
+  update privat.mitglieder m set leitung = true where m.gruppe = $2 and m.person = p;
+end $$;
+
+create or replace function public.gruppe_beitreten(code text, einladung text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  g uuid := privat.gruppe_zu(einladung);
+begin
+  if g is null then raise exception 'einladung_falsch'; end if;
+  perform privat.aufnehmen(g, p);
+end $$;
+
+create or replace function public.gruppe_verlassen(code text, welche uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  perform 1 from privat.gruppen where id = welche for update;
+  delete from privat.mitglieder where gruppe = welche and person = p;
+end $$;
+
+-- was: name, einladung (neuer Link), raus, leitung (weitere Person) oder loeschen.
+create or replace function public.gruppe_verwalten(code text, welche uuid, was text, wert text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  z uuid;
+begin
+  perform 1 from privat.gruppen where id = welche for update;
+  if not exists (select 1 from privat.mitglieder where gruppe = welche and person = p and leitung) then
+    raise exception 'nicht_erlaubt';
+  end if;
+  if was in ('raus', 'leitung') then
+    select m.person into z from privat.mitglieder m join privat.personen x on x.id = m.person
+      where m.gruppe = welche and lower(x.name) = lower(wert);
+    if z is null then raise exception 'name_unbekannt'; end if;
+    if z = p then raise exception 'nicht_erlaubt'; end if;
+  end if;
+  case was
+    when 'name' then update privat.gruppen set name = privat.gruppenname(wert) where id = welche;
+    when 'einladung' then update privat.gruppen set einladung = privat.neue_einladung() where id = welche;
+    when 'leitung' then update privat.mitglieder set leitung = true where gruppe = welche and person = z;
+    when 'loeschen' then delete from privat.gruppen where id = welche;
+    when 'raus' then
+      delete from privat.mitglieder where gruppe = welche and person = z;
+      -- Sonst käme man mit dem alten Link gleich wieder herein.
+      update privat.gruppen set einladung = privat.neue_einladung() where id = welche;
+    else raise exception 'angaben_falsch';
+  end case;
+end $$;
+
 -- Nimmt die eigenen Bestwerte an und gibt die der Gruppe zurück. Zeiten in Zehntelsekunden.
 create or replace function public.bestwerte(code text, neu jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -408,5 +573,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text) to anon;

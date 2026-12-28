@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react"
+import { nurGruppe } from "./gruppen"
+import type { MeineGruppe } from "./gruppen"
+import { GruppeNeu, GruppenSeite } from "./gruppen-seite"
+import type { TuGruppe } from "./gruppen-seite"
 import { abstand, fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, tagesstand, ZURUFE } from "./online"
 import type { Gruppe, Konto, Wertung, Zeile } from "./online"
 import { ERSTER_TAG } from "./tage"
@@ -28,13 +32,21 @@ type Props = {
   gesendet: Record<string, number>
   onGesendet: (name: string, zuruf: number) => void
   onAnmelden: () => void
+  /** null, solange sie nicht geladen sind. */
+  gruppen: MeineGruppe[] | null
+  /** Kennung der gewählten Gruppe, null für alle. */
+  auswahl: string | null
+  onAuswahl: (id: string | null) => void
+  onGruppe: TuGruppe
 }
 
-export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesendet, onAnmelden }: Props) {
+export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesendet, onAnmelden, gruppen, auswahl, onAuswahl, onGruppe }: Props) {
   const [zeilen, setZeilen] = useState<Zeile[] | null>(beispiel ?? null)
   const [fehler, setFehler] = useState("")
   const [gruppe, setGruppe] = useState<Gruppe | null>(null)
   const [nach, setNach] = useState<Wertung>("serie")
+  const [seite, setSeite] = useState<"neu" | "gruppe" | null>(null)
+  const meine = gruppen?.find((g) => g.id === auswahl) ?? null
   const code = konto?.code
   const [offenBei, setOffenBei] = useState<string | null>(null)
   const anfeuern = async (name: string, zuruf: number) => {
@@ -75,10 +87,25 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesende
       </main>
     )
 
+  if (seite === "neu")
+    return (
+      <GruppeNeu
+        onAktion={onGruppe}
+        onZurueck={() => setSeite(null)}
+        onDrin={(id) => {
+          if (id) onAuswahl(id)
+          setSeite(id ? "gruppe" : null)
+        }}
+      />
+    )
+  if (seite === "gruppe" && meine)
+    return <GruppenSeite key={meine.id} gruppe={meine} zeilen={zeilen ?? []} heute={heute} onAktion={onGruppe} onZurueck={() => setSeite(null)} />
+
+  const sichtbar = nurGruppe(zeilen ?? [], meine)
   // Zuerst die eigene Liste zeigen.
   const offen = gruppe ?? (zeilen?.find((z) => z.ich && !z.aus) ?? zeilen?.find((z) => z.ich))?.gruppe ?? "januar"
-  const liste = platzieren(zeilen ?? [], offen, nach)
-  const summe = gesamtSumme(zeilen ?? [])
+  const liste = platzieren(sichtbar, offen, nach)
+  const summe = gesamtSumme(sichtbar)
   const ziel = gruppenziel(summe)
   const spitze = Math.max(1, ...liste.map((z) => z[nach] ?? 0))
   const meinPlatz = abstand(liste, nach)
@@ -87,6 +114,24 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesende
   return (
     <main className="seite">
       <h1>Rangliste</h1>
+      {gruppen && (
+        <div className="gruppenwahl" role="group" aria-label="Gruppe">
+          <button aria-pressed={!meine} onClick={() => onAuswahl(null)}>
+            Alle
+          </button>
+          {gruppen.map((g) => (
+            <button key={g.id} aria-pressed={g === meine} onClick={() => onAuswahl(g.id)}>
+              {g.name}
+            </button>
+          ))}
+          <button onClick={() => setSeite("neu")}>Neue Gruppe</button>
+        </div>
+      )}
+      {meine && (
+        <button className="haupt" onClick={() => setSeite("gruppe")}>
+          Gruppe ansehen und einladen
+        </button>
+      )}
       <div className="vorlagen wertung" role="group" aria-label="Wertung">
         {WERTUNGEN.map(([w, t]) => (
           <button key={w} aria-pressed={w === nach} onClick={() => setNach(w)}>
@@ -107,7 +152,7 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesende
       {zeilen && (nach === "serie" || nach === "gesamt") && (
         <section className="ziel">
           <p>
-            <span>Alle gemeinsam</span>
+            <span>{meine ? "Eure Gruppe" : "Alle gemeinsam"}</span>
             <strong>
               {summe.toLocaleString("de")} von {ziel.toLocaleString("de")}
             </strong>

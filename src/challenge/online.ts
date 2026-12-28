@@ -1,4 +1,5 @@
 import type { Best, BestZeile } from "./challenges"
+import type { MeineGruppe } from "./gruppen"
 import type { Satz } from "./saetze"
 import type { Training } from "./statistik"
 import type { Stand } from "./tage"
@@ -61,6 +62,10 @@ const FEHLER: Record<string, string> = {
   challenge_voll: "Diese Challenge ist schon voll.",
   zu_spaet: "Der Einstieg ist nicht mehr möglich.",
   schon_begonnen: "Das geht nicht mehr, die Challenge hat schon begonnen.",
+  einladung_falsch: "Diese Einladung gilt nicht mehr. Lass dir einen neuen Link schicken.",
+  zu_viele_gruppen: "Du bist schon in zehn Gruppen, mehr geht nicht.",
+  nicht_erlaubt: "Das darf nur, wer die Gruppe leitet oder die Challenge erstellt hat.",
+  name_unbekannt: "Diese Person ist nicht mehr dabei.",
   zu_viele: "Gerade melden sich sehr viele an. Versuch es in einer Stunde noch mal.",
   kein_netz: "Keine Verbindung. Prüfe dein Internet und versuch es noch mal.",
 }
@@ -100,6 +105,8 @@ export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
 }
 
 export const holeTraining = (code: string) => rufe<Training>("training", { code })
+
+export const holeGruppen = (code: string) => rufe<MeineGruppe[]>("gruppen", { code })
 
 export const holeWettbewerbe = (code: string) => rufe<Wettbewerb[]>("wettbewerbe", { code })
 

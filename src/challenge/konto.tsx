@@ -9,8 +9,8 @@ export function Datenschutz() {
       <summary>Was wird gespeichert?</summary>
       <p>
         Online gespeichert werden dein Spitzname, dein Starttag, deine Liegestütze je Satz mit
-        Uhrzeit und Dauer, frühere Versuche, deine Rekorde, deine Challenges und wen du heute anfeuerst. Alle in der Gruppe sehen deinen Spitznamen, deine Serie,
-        deine Zahlen für Tag, Woche, Monat und gesamt, deinen besten Satz, deine Ergebnisse in den Challenges und ob du heute schon fertig oder ausgeschieden bist. Deinen
+        Uhrzeit und Dauer, frühere Versuche, deine Rekorde, deine Challenges und wen du heute anfeuerst. Dazu kommt, in welchen Gruppen du bist. Alle, die mitmachen, sehen deinen Spitznamen, deine Serie,
+        deine Zahlen für Tag, Woche, Monat und gesamt, deinen besten Satz, deine Ergebnisse in den Challenges und ob du heute schon fertig oder ausgeschieden bist. Eine Gruppe und ihre Mitglieder sieht nur, wer selbst drin ist oder die Einladung hat. Deinen
         Zuruf sieht nur, wer ihn bekommt. Das Kamerabild bleibt immer auf deinem Handy.
       </p>
       <p>

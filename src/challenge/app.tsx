@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { Frame } from "../features/rep-counter/domain/types"
 import { TestdatenTeilen } from "../zaehlen/testdaten"
+import { ANSAGEN, ladeAnsage, naechsteNr, pauseSeit, uhr, zusammenfassung } from "../zaehlen/satz"
+import type { Letzter } from "../zaehlen/satz"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
@@ -14,12 +16,16 @@ import { Challenges } from "./challenges-seite"
 import { ErinnerungWahl } from "./erinnerung-wahl"
 import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
 import { Feier } from "./feier"
+import { gruppeZu } from "./gruppen"
+import type { EinladungInfo, MeineGruppe } from "./gruppen"
+import { EinladungFrage } from "./gruppen-seite"
+import type { GruppenAktion } from "./gruppen-seite"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeGruppen, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { ladeSaetze, merke, ohneGesendete } from "./saetze"
@@ -36,6 +42,7 @@ const SPEICHER = "liegestuetze-365"
 const KONTO = "liegestuetze-365-konto"
 const BEST = "liegestuetze-365-best"
 const SAETZE = "liegestuetze-365-saetze"
+const ANSAGE = "liegestuetze-365-ansage"
 const KEINE_ZURUFE: Zurufe = { bekommen: [], gesendet: {} }
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
@@ -94,6 +101,16 @@ const BEISPIEL_TRAINING: Training = BEISPIEL
   ? Object.fromEntries(Object.entries(beispiel(datumBerlin()).tage).map(([d, n]) => [d, { saetze: Math.ceil(n / 12), dauer: n * 3 }]))
   : {}
 
+const BEISPIEL_GRUPPEN: MeineGruppe[] | null = BEISPIEL
+  ? [
+      {
+        id: "1", name: "Mittwochsrunde", einladung: "0000-0000-0000-0000", leitung: true,
+        leute: [["Du", true], ["Eisenbert", false], ["Kniefrei", false]].map(([name, ich]) => ({ name: String(name), ich: !!ich, leitung: !!ich })),
+        rekorde: { satz: { name: "Eisenbert", wert: 19 }, tag: { name: "Eisenbert", wert: 41, datum: "2027-01-17" }, gemeinsam: { wert: 88, datum: "2027-01-17" } },
+      },
+    ]
+  : null
+
 const lies = (schluessel: string) => {
   try {
     return localStorage.getItem(schluessel)
@@ -101,12 +118,20 @@ const lies = (schluessel: string) => {
     return null
   }
 }
-const schreib = (schluessel: string, wert: object | null) => {
+const schreib = (schluessel: string, wert: object | string | null) => {
   try {
     if (wert) localStorage.setItem(schluessel, JSON.stringify(wert))
     else localStorage.removeItem(schluessel)
   } catch {
     // Speicher gesperrt (privater Modus): gilt nur bis zum Schließen.
+  }
+}
+
+const ladeText = (schluessel: string) => {
+  try {
+    return JSON.parse(lies(schluessel) ?? "null") as string | null
+  } catch {
+    return null
   }
 }
 
@@ -136,6 +161,8 @@ export function App() {
     ziel: number | null
     /** Der ganze Satz zählt für den Tag, an dem er begann. Beim Üben null. */
     datum: Datum | null
+    nr: number
+    pause: number | null
   } | null>(null)
   const [ergebnis, setErgebnis] = useState<{
     anzahl: number
@@ -143,13 +170,25 @@ export function App() {
     wert: number | null
     rekord: boolean
     abzeichen: string[]
+    reps: number[]
+    nr: number
+    /** Pause vor diesem Satz in Millisekunden. */
+    pause: number | null
+    davor: number | null
   } | null>(null)
+  const letzter = useRef<Letzter | null>(null)
+  const [ansage, setAnsage] = useState(() => ladeAnsage(ladeText(ANSAGE)))
   const [best, setBest] = useState<Best>(() => (BEISPIEL ? BEISPIEL_BEST : ladeBest(lies(BEST))))
   const [bestliste, setBestliste] = useState(BEISPIEL_BESTLISTE)
   const [zurufe, setZurufe] = useState(BEISPIEL_ZURUFE)
   const [wettbewerbe, setWettbewerbe] = useState(BEISPIEL_WETT)
   const [training, setTraining] = useState(BEISPIEL_TRAINING)
   const [wettFehler, setWettFehler] = useState(false)
+  const [gruppen, setGruppen] = useState(BEISPIEL_GRUPPEN)
+  const [auswahl, setAuswahl] = useState<string | null>(null)
+  /** Einladung aus der Adresse, bis sie beantwortet ist. */
+  const [einladung, setEinladung] = useState(() => gruppeAusAdresse(location.hash))
+  const [frage, setFrage] = useState<EinladungInfo | null>(null)
   const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
   const [farbe, setFarbe] = useState(gemerkteFarbe)
   const [bildOffen, setBildOffen] = useState(false)
@@ -205,11 +244,12 @@ export function App() {
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
-      const [b, z, w, t] = await Promise.allSettled([
+      const [b, z, w, t, g] = await Promise.allSettled([
         holeBestwerte(code, bestJetzt.current),
         holeZurufe(code),
         holeWettbewerbe(code),
         holeTraining(code),
+        holeGruppen(code),
       ])
       if (codeJetzt.current !== code) return
       if (b.status === "fulfilled") {
@@ -219,6 +259,7 @@ export function App() {
       }
       if (z.status === "fulfilled") setZurufe(z.value)
       if (t.status === "fulfilled") setTraining(t.value)
+      if (g.status === "fulfilled") setGruppen(g.value)
       setWettFehler(w.status === "rejected")
       if (w.status === "fulfilled") setWettbewerbe(w.value)
     } catch (e) {
@@ -235,6 +276,29 @@ export function App() {
       document.removeEventListener("visibilitychange", da)
     }
   }, [abgleich])
+
+  // Ein Einladungslink kann auch in die schon offene App führen.
+  useEffect(() => {
+    const neu = () => setEinladung(gruppeAusAdresse(location.hash))
+    window.addEventListener("hashchange", neu)
+    return () => window.removeEventListener("hashchange", neu)
+  }, [])
+  useEffect(() => {
+    if (!code || !einladung || online !== "ok") return
+    let aktuell = true
+    rufe<EinladungInfo | null>("einladung", { code, einladung }).then(
+      (info) => {
+        if (!aktuell) return
+        // Der allgemeine Link und Gruppen, in denen man schon ist, brauchen keine Frage.
+        if (info && !info.dabei) setFrage(info)
+        else setEinladung("")
+      },
+      () => {} // Beim nächsten Abgleich noch mal.
+    )
+    return () => {
+      aktuell = false
+    }
+  }, [code, einladung, online, version])
 
   // Nach Mitternacht oder beim Zurückkommen in die App den Tag neu bestimmen.
   useEffect(() => {
@@ -268,6 +332,24 @@ export function App() {
     [satzDatum, satzArt]
   )
 
+  const tuGruppe = async ({ fn, ...angaben }: GruppenAktion) => {
+    if (!code) return ""
+    try {
+      await rufe(fn, { code, ...angaben })
+    } catch (e) {
+      return fehlerText(e)
+    }
+    // Die Änderung ist gespeichert, auch wenn das Neuladen jetzt nicht klappt.
+    await holeGruppen(code).then(
+      (alle) => {
+        setGruppen(alle)
+        if ("einladung" in angaben) setAuswahl(gruppeZu(alle, angaben.einladung)?.id ?? null)
+      },
+      () => {}
+    )
+    return ""
+  }
+
   const l = lage(stand, heute)
   const trainingAlle = mitOffenen(training, saetze)
 
@@ -280,12 +362,14 @@ export function App() {
     setAufbau(null)
     setErgebnis(null)
     setSatz({
-      ton: erstelleTon(),
+      ton: erstelleTon(ansage),
       art,
       abzeichen: erreicht.map((a) => a.id),
       vorher: l.phase === "laeuft" ? l.heute : 0,
       ziel: l.phase === "laeuft" ? l.tag : null,
       datum: l.phase === "laeuft" || l.phase === "aus" ? heute : null,
+      nr: naechsteNr(heute, trainingAlle[heute]?.saetze ?? 0, letzter.current),
+      pause: pauseSeit(letzter.current, Date.now()),
     })
   }
 
@@ -296,9 +380,11 @@ export function App() {
         vorher={satz.vorher}
         ziel={satz.ziel}
         art={satz.art}
+        nr={satz.nr}
+        pause={satz.pause}
         onFrame={merken}
         onRep={onRep}
-        onFertig={(anzahl, wert) => {
+        onFertig={(anzahl, wert, reps) => {
           satz.ton.close()
           setSatz(null)
           if (anzahl === null) {
@@ -318,7 +404,17 @@ export function App() {
           // Gleich merken, damit der Abgleich unten den neuen Wert mitschickt.
           bestJetzt.current = verbindeBest(best, neu)
           setBest(bestJetzt.current)
-          setErgebnis({ anzahl, art: satz.art, wert, rekord, abzeichen: satz.abzeichen })
+          const davor = letzter.current
+          setErgebnis({
+            anzahl, art: satz.art, wert, rekord, abzeichen: satz.abzeichen, reps, nr: satz.nr,
+            pause: satz.pause !== null && reps.length ? Date.now() - (performance.now() - reps[0]) - satz.pause : null,
+            davor: satz.pause !== null && davor && !davor.art && !satz.art ? davor.anzahl : null,
+          })
+          if (reps.length)
+            letzter.current = {
+              datum: satz.datum ?? heute, nr: satz.nr, anzahl, art: satz.art,
+              ende: Date.now() - (performance.now() - reps[reps.length - 1]),
+            }
           void abgleich()
         }}
       />
@@ -338,6 +434,19 @@ export function App() {
       />
     )
   if (konto && neu) return <NeuerCode konto={konto} onWeiter={() => setNeu(false)} />
+  if (konto && frage && !aufbau && !ergebnis && feier === null)
+    return (
+      <EinladungFrage
+        info={frage}
+        einladung={einladung}
+        onAktion={tuGruppe}
+        onFertig={(beigetreten) => {
+          setFrage(null)
+          setEinladung("")
+          if (beigetreten) setReiter("Rangliste")
+        }}
+      />
+    )
 
   if (aufbau)
     return (
@@ -349,6 +458,27 @@ export function App() {
           Beine.
         </p>
         <p className="leise">Das Kamerabild bleibt auf deinem Handy.</p>
+        <section>
+          <h2>Beim Zählen</h2>
+          <div className="umschalter">
+            {ANSAGEN.map(([a, name]) => (
+              <button
+                key={a}
+                aria-pressed={a === ansage}
+                onClick={() => {
+                  setAnsage(a)
+                  schreib(ANSAGE, a)
+                  // Gleich einmal vorspielen.
+                  const probe = erstelleTon(a)
+                  probe.rep(1)
+                  probe.close()
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </section>
         <div className="unten">
           <button className="haupt" onClick={() => starten(aufbau.art)}>
             Kamera starten
@@ -405,6 +535,19 @@ export function App() {
           </p>
         )}
         {l.phase === "vorher" && <p>Das war zum Üben. Gezählt wird ab dem 1. Januar.</p>}
+        {ergebnis.anzahl > 0 && (
+          <dl>
+            {zusammenfassung({
+              ...ergebnis,
+              tag: l.phase === "laeuft" ? { heute: l.heute, ziel: l.tag } : null,
+            }).map(([name, wert]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{wert}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {ergebnis.anzahl > 0 && zaehltFuer.length > 0 && (
           <section className="zaehlt-fuer">
             <h2>Zählt auch für</h2>
@@ -427,6 +570,7 @@ export function App() {
           </Suspense>
         )}
         <div className="unten">
+          {letzter.current && <Pausenuhr seit={letzter.current.ende} />}
           <button className="haupt" onClick={() => setErgebnis(null)}>
             Weiter
           </button>
@@ -494,6 +638,10 @@ export function App() {
           gesendet={zurufe.gesendet}
           onGesendet={(name, zuruf) => setZurufe((z) => ({ ...z, gesendet: { ...z.gesendet, [name]: zuruf } }))}
           onAnmelden={() => setAnmelden(true)}
+          gruppen={gruppen}
+          auswahl={auswahl}
+          onAuswahl={setAuswahl}
+          onGruppe={tuGruppe}
         />
       )}
       {reiter === "Mein Jahr" && (
@@ -524,6 +672,9 @@ export function App() {
                   setBestliste([])
                   setZurufe(KEINE_ZURUFE)
                   setWettbewerbe(null)
+                  setGruppen(null)
+                  setAuswahl(null)
+                  setFrage(null)
                   setTraining({})
                   setKonto(null)
                   setOnline("offen")
@@ -564,4 +715,14 @@ export function App() {
       </nav>
     </div>
   )
+}
+
+/** Läuft auf dem Ergebnis mit, damit man die Pause zum nächsten Satz sieht. */
+function Pausenuhr({ seit }: { seit: number }) {
+  const [, neu] = useState(0)
+  useEffect(() => {
+    const takt = setInterval(() => neu((n) => n + 1), 500)
+    return () => clearInterval(takt)
+  }, [])
+  return <p className="pausenuhr">Pause {uhr(Date.now() - seit)}</p>
 }

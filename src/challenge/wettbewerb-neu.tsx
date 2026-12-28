@@ -99,7 +99,7 @@ export function WettbewerbNeu({ heute, onZurueck, onErstellen }: Props) {
             ? "Der erste Tag darf nicht in der Vergangenheit liegen und frühestens der 1. Januar 2027 sein."
             : "Trag bei Anzahl und Tagen ganze Zahlen ein, höchstens 366 Tage."}
       </p>
-      <p className="leise">Alle in der Gruppe können mitmachen. Die Regeln lassen sich danach nicht mehr ändern.</p>
+      <p className="leise">Alle, die die App nutzen, können mitmachen. Die Regeln lassen sich danach nicht mehr ändern.</p>
       {fehler && (
         <p role="alert" className="fehler">
           {fehler}
