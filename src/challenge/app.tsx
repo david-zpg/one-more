@@ -48,6 +48,10 @@ const BEISPIEL_LISTE: Zeile[] | undefined = BEISPIEL
         gruppe: "januar",
         serie: Number(serie),
         gesamt: Number(serie) * 12,
+        tag: name === "Du" ? 14 : serie === 23 ? 23 : 0,
+        woche: Number(serie) * 6 - (name === "Du" ? 20 : 0),
+        monat: Number(serie) * 12,
+        satz: Number(serie) - 4,
         heute: serie === 23,
         ich: name === "Du",
         aus: name === "Kniefrei" ? 20 : name === "Montagsheld" ? 13 : null,
@@ -464,6 +468,7 @@ export function App() {
           konto={konto}
           version={version}
           beispiel={BEISPIEL_LISTE}
+          heute={BEISPIEL ? "2027-01-23" : heute}
           gesendet={zurufe.gesendet}
           onGesendet={(name, zuruf) => setZurufe((z) => ({ ...z, gesendet: { ...z.gesendet, [name]: zuruf } }))}
           onAnmelden={() => setAnmelden(true)}

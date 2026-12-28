@@ -18,6 +18,11 @@ export type Zeile = {
   ich: boolean
   /** Tag, an dem die Person ausgeschieden ist. */
   aus?: number | null
+  /** Liegestütze heute, diese Woche, diesen Monat; satz ist der beste einzelne Satz. */
+  tag?: number
+  woche?: number
+  monat?: number
+  satz?: number
 }
 type Holen = (url: string, init: RequestInit) => Promise<Response>
 
@@ -134,12 +139,39 @@ export function ladeKonto(text: string | null): Konto | null {
   return null
 }
 
-export function platzieren(alle: Zeile[], gruppe: Gruppe, nach: "serie" | "gesamt") {
+export type Wertung = "serie" | "tag" | "woche" | "monat" | "gesamt" | "satz"
+export type Platz = Zeile & { platz: number }
+
+export function platzieren(alle: Zeile[], gruppe: Gruppe, nach: Wertung): Platz[] {
   // Bei „Start 1. Januar“ sind alle gleichauf, die noch dabei sind. Ausgeschiedene stehen immer dahinter.
   const wert = (z: Zeile) =>
-    nach === "gesamt" ? z.gesamt : z.aus ? z.serie - 1000 : gruppe === "januar" ? 0 : z.serie
+    nach !== "serie" ? (z[nach] ?? 0) : z.aus ? z.serie - 1000 : gruppe === "januar" ? 0 : z.serie
   const liste = alle
-    .filter((z) => z.gruppe === gruppe)
-    .sort((a, b) => wert(b) - wert(a) || b[nach] - a[nach] || a.name.localeCompare(b.name, "de"))
+    .filter((z) =>
+      nach === "serie"
+        ? z.gruppe === gruppe
+        : // Nach Anzahl gibt es nur eine Liste. Wer neu gestartet ist, steht darin mit dem aktuellen Versuch.
+          (wert(z) > 0 || z.ich) && !(z.aus && alle.some((x) => x !== z && x.name === z.name && x.gruppe === "spaeter"))
+    )
+    .sort((a, b) => wert(b) - wert(a) || (b[nach] ?? 0) - (a[nach] ?? 0) || a.name.localeCompare(b.name, "de"))
   return liste.map((z) => ({ ...z, platz: liste.findIndex((x) => wert(x) === wert(z)) + 1 }))
+}
+
+/** Der eigene Platz und was zum nächsten fehlt. */
+export function abstand(liste: Platz[], nach: Wertung) {
+  const ich = liste.find((z) => z.ich)
+  if (!ich) return ""
+  const text = `Du bist auf Platz ${ich.platz}.`
+  const vor = liste.filter((z) => z.platz < ich.platz).at(-1)
+  if (!vor || (nach === "serie" && ich.aus)) return text
+  const fehlt = (vor[nach] ?? 0) - (ich[nach] ?? 0)
+  const menge = nach === "serie" ? `${fehlt} ${fehlt === 1 ? "Tag" : "Tage"}` : fehlt.toLocaleString("de-DE")
+  return `${text} Noch ${menge} bis Platz ${vor.platz}.`
+}
+
+export function tagesstand(z: Zeile) {
+  if (z.aus) return `ausgeschieden an Tag ${z.aus}`
+  if (z.heute) return "heute geschafft"
+  if (z.serie >= 365) return "alle 365 Tage geschafft"
+  return z.tag === undefined ? "" : `heute ${z.tag} von ${z.serie + 1}`
 }

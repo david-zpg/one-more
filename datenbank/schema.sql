@@ -169,21 +169,30 @@ begin
     with stand as (
       select x.id, x.name, x.start, privat.aus(x.id, x.start) as aus,
         coalesce((select sum(anzahl) from privat.tage where person = x.id), 0) as gesamt,
-        coalesce(h - x.start < 365 and (select t.anzahl from privat.tage t where t.person = x.id and t.datum = h) > h - x.start, false) as heute
+        coalesce(h - x.start < 365 and (select t.anzahl from privat.tage t where t.person = x.id and t.datum = h) > h - x.start, false) as heute,
+        z.tag, z.woche, z.monat,
+        greatest((select b.wert from privat.bestwerte b where b.person = x.id and b.art = 'satz'),
+          (select max(s.anzahl) from privat.saetze s where s.person = x.id), 0) as satz
       from privat.personen x
+      cross join lateral (
+        select coalesce(sum(t.anzahl) filter (where t.datum = h), 0) as tag,
+          coalesce(sum(t.anzahl) filter (where t.datum >= date_trunc('week', h)::date), 0) as woche,
+          coalesce(sum(t.anzahl) filter (where t.datum >= date_trunc('month', h)::date), 0) as monat
+        from privat.tage t where t.person = x.id and t.datum between h - 31 and h) z
     ), zeilen as (
-      select id, name, gesamt, aus, aus is null and heute as heute,
+      select id, name, gesamt, tag, woche, monat, satz, aus, aus is null and heute as heute,
         case when coalesce(start, h) <= date '2027-01-01' then 'januar' else 'spaeter' end as gruppe,
         case when start is null then 0 when aus is not null then aus - 1
           else least(365, h - start) + heute::int end as serie
       from stand
       union all
       -- Wer neu gestartet ist, bleibt mit dem ersten Versuch in der Januar-Liste.
-      select s.id, s.name, s.gesamt, v.aus, false, 'januar', v.aus - 1
+      select s.id, s.name, s.gesamt, s.tag, s.woche, s.monat, s.satz, v.aus, false, 'januar', v.aus - 1
       from privat.versuche v join stand s on s.id = v.person where v.start <= date '2027-01-01'
     )
     select coalesce(jsonb_agg(jsonb_build_object(
       'name', name, 'gruppe', gruppe, 'serie', serie, 'gesamt', gesamt, 'heute', heute, 'aus', aus,
+      'tag', tag, 'woche', woche, 'monat', monat, 'satz', satz,
       'ich', id = p) order by lower(name), gruppe), '[]'::jsonb)
     from zeilen);
 end $$;

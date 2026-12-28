@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde, zurufText } from "./online"
+import { abgleichen, abstand, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, tagesstand, verbinde, zurufText } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -82,7 +82,8 @@ it("platzieren sortiert, teilt Plätze bei Gleichstand und trennt die Gruppen", 
   })
   const alle = [z("Anna", 3, 6), z("Bert", 5, 9), z("Cleo", 5, 20), z("Dora", 9, 9, "spaeter")]
   expect(platzieren(alle, "januar", "serie").map((x) => [x.platz, x.name])).toEqual([[1, "Bert"], [1, "Cleo"], [1, "Anna"]])
-  expect(platzieren(alle, "januar", "gesamt").map((x) => x.name)).toEqual(["Cleo", "Bert", "Anna"])
+  // Nach Anzahl sind alle vergleichbar, egal wann sie angefangen haben.
+  expect(platzieren(alle, "januar", "gesamt").map((x) => [x.platz, x.name])).toEqual([[1, "Cleo"], [2, "Bert"], [2, "Dora"], [4, "Anna"]])
   expect(platzieren(alle, "spaeter", "serie")).toHaveLength(1)
 })
 
@@ -122,4 +123,37 @@ it("platzieren: Wer noch dabei ist, steht vor allen Ausgeschiedenen", () => {
 it("gesamtSumme zählt jede Person nur einmal", () => {
   const z = (name: string, gesamt: number) => ({ name, gesamt }) as Zeile
   expect(gesamtSumme([z("A", 10), z("A", 10), z("B", 5)])).toBe(15)
+})
+
+describe("Rangliste nach Anzahl", () => {
+  const z = (name: string, mehr: Partial<Zeile>): Zeile =>
+    ({ name, gruppe: "januar", serie: 1, gesamt: 0, heute: false, ich: false, aus: null, ...mehr })
+  it("zeigt Neugestartete nur einmal", () => {
+    const alle = [z("A", { woche: 9, aus: 3 }), z("A", { woche: 9, gruppe: "spaeter" }), z("B", { woche: 12 })]
+    expect(platzieren(alle, "januar", "woche").map((x) => [x.platz, x.name, x.aus])).toEqual([[1, "B", null], [2, "A", null]])
+  })
+  it("lässt weg, wer noch nichts hat, außer mich selbst", () => {
+    const alle = [z("A", { tag: 0 }), z("B", { tag: 4 }), z("Ich", { tag: 0, ich: true })]
+    expect(platzieren(alle, "januar", "tag").map((x) => x.name)).toEqual(["B", "Ich"])
+  })
+  it("abstand nennt Platz und was zum nächsten fehlt", () => {
+    const alle = [z("A", { woche: 40 }), z("B", { woche: 28 }), z("Ich", { woche: 28, ich: true }), z("C", { woche: 5 })]
+    expect(abstand(platzieren(alle, "januar", "woche"), "woche")).toBe("Du bist auf Platz 2. Noch 12 bis Platz 1.")
+    expect(abstand(platzieren(alle.map((x) => ({ ...x, ich: x.name === "A" })), "januar", "woche"), "woche")).toBe("Du bist auf Platz 1.")
+    expect(abstand(platzieren(alle.map((x) => ({ ...x, ich: false })), "januar", "woche"), "woche")).toBe("")
+  })
+  it("abstand beim Durchhalten: Ausgeschiedene holen nicht mehr auf", () => {
+    const alle = [z("A", { serie: 9, gruppe: "spaeter" }), z("Ich", { serie: 8, gruppe: "spaeter", ich: true })]
+    expect(abstand(platzieren(alle, "spaeter", "serie"), "serie")).toBe("Du bist auf Platz 2. Noch 1 Tag bis Platz 1.")
+    expect(abstand(platzieren([alle[0], { ...alle[1], aus: 9 }], "spaeter", "serie"), "serie")).toBe("Du bist auf Platz 2.")
+  })
+})
+
+it("tagesstand zeigt, wie weit jemand heute ist", () => {
+  const z = (mehr: Partial<Zeile>) => ({ name: "A", gruppe: "januar", serie: 22, gesamt: 0, heute: false, ich: false, aus: null, tag: 14, ...mehr }) as Zeile
+  expect(tagesstand(z({}))).toBe("heute 14 von 23")
+  expect(tagesstand(z({ heute: true, serie: 23, tag: 23 }))).toBe("heute geschafft")
+  expect(tagesstand(z({ aus: 23 }))).toBe("ausgeschieden an Tag 23")
+  expect(tagesstand(z({ serie: 365 }))).toBe("alle 365 Tage geschafft")
+  expect(tagesstand(z({ tag: undefined }))).toBe("")
 })

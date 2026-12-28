@@ -412,3 +412,17 @@ describe("wettbewerbe", () => {
     expect(await liste(b)).toHaveLength(0)
   })
 })
+
+it("rangliste zählt heute, diese Woche ab Montag, diesen Monat und den besten Satz", async () => {
+  const c = await dazu("Bert")
+  // Der 3. Februar 2027 ist ein Mittwoch, der 1. ein Montag.
+  await heute("2027-02-03")
+  await abgleich(c, { "2027-01-30": 100, "2027-01-31": 50, "2027-02-01": 7, "2027-02-03": 5 })
+  await app("saetze", c, JSON.stringify([{ id: crypto.randomUUID(), datum: "2027-02-03", beginn: "2027-02-03T10:00:00Z", dauer: 9, anzahl: 6, art: null }]))
+  await app("bestwerte", c, '{"satz":4}')
+  expect((await app<object[]>("rangliste", c))[0]).toMatchObject({ tag: 6, woche: 13, monat: 13, gesamt: 163, satz: 6 })
+  await heute("2027-02-04")
+  expect((await app<object[]>("rangliste", c))[0]).toMatchObject({ tag: 0, woche: 13 })
+  const d = await dazu("Dora")
+  expect((await app<{ name: string }[]>("rangliste", d)).find((x) => x.name === "Dora")).toMatchObject({ tag: 0, woche: 0, monat: 0, satz: 0 })
+})

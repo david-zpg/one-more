@@ -1,14 +1,26 @@
 import { useEffect, useState } from "react"
-import { fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, ZURUFE } from "./online"
-import type { Gruppe, Konto, Zeile } from "./online"
+import { abstand, fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, tagesstand, ZURUFE } from "./online"
+import type { Gruppe, Konto, Wertung, Zeile } from "./online"
+import { ERSTER_TAG } from "./tage"
+import type { Datum } from "./tage"
 
 const GRUPPEN: [Gruppe, string][] = [
   ["januar", "Start 1. Januar"],
   ["spaeter", "Später dabei"],
 ]
 
+const WERTUNGEN: [Wertung, string][] = [
+  ["serie", "Serie"],
+  ["tag", "Heute"],
+  ["woche", "Woche"],
+  ["monat", "Monat"],
+  ["gesamt", "Gesamt"],
+  ["satz", "Bester Satz"],
+]
+
 type Props = {
   konto: Konto | null
+  heute: Datum
   /** Ändert sich nach jedem Abgleich, dann wird neu geladen. */
   version: number
   beispiel?: Zeile[]
@@ -18,11 +30,11 @@ type Props = {
   onAnmelden: () => void
 }
 
-export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAnmelden }: Props) {
+export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesendet, onAnmelden }: Props) {
   const [zeilen, setZeilen] = useState<Zeile[] | null>(beispiel ?? null)
   const [fehler, setFehler] = useState("")
   const [gruppe, setGruppe] = useState<Gruppe | null>(null)
-  const [nach, setNach] = useState<"serie" | "gesamt">("serie")
+  const [nach, setNach] = useState<Wertung>("serie")
   const code = konto?.code
   const [offenBei, setOffenBei] = useState<string | null>(null)
   const anfeuern = async (name: string, zuruf: number) => {
@@ -68,21 +80,31 @@ export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAn
   const liste = platzieren(zeilen ?? [], offen, nach)
   const summe = gesamtSumme(zeilen ?? [])
   const ziel = gruppenziel(summe)
-  const spitze = Math.max(1, ...liste.map((z) => z[nach]))
+  const spitze = Math.max(1, ...liste.map((z) => z[nach] ?? 0))
+  const meinPlatz = abstand(liste, nach)
+  // Bei der Serie stehen oft alle auf Platz 1, da passt keine Siegertreppe.
+  const treppe = nach !== "serie" && liste.filter((z) => (z[nach] ?? 0) > 0).length >= 3 ? liste.slice(0, 3) : []
   return (
     <main className="seite">
-      <h1>{nach === "serie" ? "Tage in Folge" : "Liegestütze gesamt"}</h1>
-      <button className="neben links" onClick={() => setNach(nach === "serie" ? "gesamt" : "serie")}>
-        {nach === "serie" ? "Nach Gesamtzahl ordnen" : "Nach Tagen in Folge ordnen"}
-      </button>
-      <div className="umschalter">
-        {GRUPPEN.map(([g, t]) => (
-          <button key={g} aria-pressed={g === offen} onClick={() => setGruppe(g)}>
+      <h1>Rangliste</h1>
+      <div className="vorlagen wertung" role="group" aria-label="Wertung">
+        {WERTUNGEN.map(([w, t]) => (
+          <button key={w} aria-pressed={w === nach} onClick={() => setNach(w)}>
             {t}
           </button>
         ))}
       </div>
-      {zeilen && (
+      {nach === "serie" && (
+        <div className="umschalter">
+          {GRUPPEN.map(([g, t]) => (
+            <button key={g} aria-pressed={g === offen} onClick={() => setGruppe(g)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {meinPlatz && <p className="mein-platz">{meinPlatz}</p>}
+      {zeilen && (nach === "serie" || nach === "gesamt") && (
         <section className="ziel">
           <p>
             <span>Alle gemeinsam</span>
@@ -102,21 +124,33 @@ export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAn
       )}
       {!zeilen && !fehler && <p>Rangliste lädt …</p>}
       {zeilen && liste.length === 0 && <p>Hier ist noch niemand.</p>}
+      {treppe.length > 0 && (
+        <ol className="sieger">
+          {treppe.map((z) => (
+            <li key={z.name} className={`platz${z.platz} ${z.ich ? "ich" : ""}`}>
+              <strong>{z.name}</strong>
+              <div>
+                <b>{(z[nach] ?? 0).toLocaleString("de")}</b>
+                <span>Platz {z.platz}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
       <ol className="rang">
-        {liste.map((z) => (
+        {liste.slice(treppe.length).map((z) => (
           <li
             key={z.name}
             className={`${z.ich ? "ich" : ""} ${z.aus ? "aus" : ""}`}
-            style={{ "--anteil": z[nach] / spitze } as React.CSSProperties}
+            style={{ "--anteil": (z[nach] ?? 0) / spitze } as React.CSSProperties}
           >
             <span>{z.platz}</span>
             <strong>
               {z.name}
               {z.ich && !beispiel && " (du)"}
-              {z.heute && <small>heute geschafft</small>}
-              {z.aus && <small>ausgeschieden an Tag {z.aus}</small>}
+              {nach === "serie" && heute >= ERSTER_TAG && <small>{tagesstand(z)}</small>}
             </strong>
-            <strong>{z[nach].toLocaleString("de")}</strong>
+            <strong>{(z[nach] ?? 0).toLocaleString("de")}</strong>
             {!z.ich && (
               <button
                 className={gesendet[z.name] ? "feuer an" : "feuer"}
