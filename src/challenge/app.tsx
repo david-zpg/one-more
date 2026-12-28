@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { Frame } from "../features/rep-counter/domain/types"
+import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
@@ -157,7 +158,7 @@ export function App() {
         ton={satz.ton}
         vorher={satz.vorher}
         ziel={satz.ziel}
-        onFrame={Aufnahme ? merken : undefined}
+        onFrame={merken}
         onRep={onRep}
         onFertig={(anzahl) => {
           satz.ton.close()
@@ -217,6 +218,9 @@ export function App() {
             : `${ergebnis} ${ergebnis === 1 ? "Liegestütz" : "Liegestütze"} in diesem Satz`}
         </h1>
         {l.phase === "vorher" && <p>Das war zum Üben. Gezählt wird ab dem 1. Januar.</p>}
+        {frames.current.length > 0 && (
+          <TestdatenTeilen frames={frames.current} gezaehlt={ergebnis} />
+        )}
         {Aufnahme && frames.current.length > 0 && (
           <Suspense>
             <Aufnahme frames={frames.current} gezaehlt={ergebnis} />
