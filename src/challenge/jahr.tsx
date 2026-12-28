@@ -10,7 +10,7 @@ export function Jahr({ lage: l, best, besterTag, children }: Props) {
   const fertig = da ? da.geschafft.filter(Boolean).length : 0
   const pfad = (passt: (i: number) => boolean) =>
     Array.from({ length: TAGE }, (_, i) => (passt(i) ? `M${i} ${TAGE}V${TAGE - i - 1}H${i + 1}V${TAGE}Z` : "")).join("")
-  const vergangen = da ? (da.phase === "vorbei" ? TAGE : da.tag - 1) : 0
+  const vergangen = da ? (da.phase === "vorbei" ? TAGE : da.phase === "aus" ? da.tag : da.tag - 1) : 0
   return (
     <main className="seite">
       <h1>Mein Jahr</h1>

@@ -18,8 +18,8 @@ async function app<T>(fn: string, ...args: unknown[]): Promise<T> {
     await db.exec("reset role")
   }
 }
-type Stand = { name: string; start: string | null; tage: Record<string, number> }
-type Zeile = { name: string; gruppe: string; serie: number; gesamt: number; heute: boolean; ich: boolean }
+type Stand = { name: string; start: string | null; tage: Record<string, number>; versuche: { start: string; aus: number }[] }
+type Zeile = { name: string; gruppe: string; serie: number; gesamt: number; heute: boolean; ich: boolean; aus: number | null }
 const neuerCode = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()
 const dazu = async (name: string, code = neuerCode()) => {
   await app("beitreten", "testgruppe", name, code)
@@ -37,7 +37,7 @@ beforeEach(async () => {
 describe("beitreten", () => {
   it("nimmt den Code vom Handy an, mit dem man seinen Stand bekommt", async () => {
     const code = await dazu("  Frau  Planke ")
-    expect(await abgleich(code)).toEqual({ name: "Frau Planke", start: null, tage: {} })
+    expect(await abgleich(code)).toEqual({ name: "Frau Planke", start: null, tage: {}, versuche: [] })
     expect((await abgleich(code.toLowerCase().replace(/(.{4})/g, "$1-"))).name).toBe("Frau Planke")
   })
   it("vergibt jeden Namen nur einmal, auch bei anderer Schreibweise", async () => {
@@ -72,7 +72,7 @@ describe("abgleich", () => {
     const c = await dazu("Bert")
     await abgleich(c, { "2027-01-02": 5, "2027-01-03": 1 })
     expect(await abgleich(c, { "2027-01-02": 2, "2027-01-03": 4 })).toEqual({
-      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 5, "2027-01-03": 4 },
+      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 5, "2027-01-03": 4 }, versuche: [],
     })
   })
   it("ignoriert unmögliche Angaben", async () => {
@@ -92,7 +92,7 @@ describe("abgleich", () => {
     const c = await dazu("Bert")
     await abgleich(c, { "2027-01-02": 1, "2027-01-03": 2 })
     expect(await abgleich(c, { "2027-01-01": 1 })).toEqual({
-      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 1, "2027-01-03": 2 },
+      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 1, "2027-01-03": 2 }, versuche: [],
     })
   })
   it("verlangt einen gültigen Code", async () => {
@@ -110,11 +110,11 @@ describe("rangliste", () => {
     await abgleich(b, { "2027-01-01": 9, "2027-01-02": 1, "2027-01-03": 1 })
     await abgleich(c, { "2027-01-02": 1 })
     const r = await app<Zeile[]>("rangliste", a)
-    expect(Object.fromEntries(r.map((z) => [z.name, [z.gruppe, z.serie, z.gesamt, z.heute, z.ich]]))).toEqual({
-      Anna: ["januar", 3, 6, true, true],
-      Bert: ["januar", 0, 11, false, false],
-      Cleo: ["spaeter", 1, 1, false, false],
-      Dora: ["spaeter", 0, 0, false, false],
+    expect(Object.fromEntries(r.map((z) => [z.name, [z.gruppe, z.serie, z.gesamt, z.heute, z.ich, z.aus]]))).toEqual({
+      Anna: ["januar", 3, 6, true, true, null],
+      Bert: ["januar", 1, 11, false, false, 2],
+      Cleo: ["spaeter", 1, 1, false, false, null],
+      Dora: ["spaeter", 0, 0, false, false, null],
     })
   })
   it("führt bis zum 1. Januar alle Angemeldeten in der ersten Liste", async () => {
@@ -218,5 +218,79 @@ describe("anfeuern", () => {
     await app("loeschen", a)
     expect((await zurufe(b)).bekommen).toEqual([])
     expect((await db.query("select * from privat.bestwerte")).rows).toEqual([])
+  })
+})
+
+describe("neustart", () => {
+  it("geht erst nach dem Ausscheiden", async () => {
+    const c = await dazu("Bert")
+    await abgleich(c, { "2027-01-01": 1, "2027-01-02": 2 })
+    await expect(app("neustart", c)).rejects.toThrow("noch_dabei")
+    const neu = await dazu("Cleo")
+    await expect(app("neustart", neu)).rejects.toThrow("noch_dabei")
+  })
+  it("beginnt heute bei Tag 1, der alte Versuch bleibt in der Januar-Liste sichtbar", async () => {
+    const c = await dazu("Bert")
+    await abgleich(c, { "2027-01-01": 1, "2027-01-02": 2 })
+    await heute("2027-01-05")
+    await app("neustart", c)
+    const s = await abgleich(c, { "2027-01-05": 1, "2027-01-03": 3 })
+    expect(s).toMatchObject({ start: "2027-01-05", versuche: [{ start: "2027-01-01", aus: 3 }] })
+    // Nachträglich lässt sich der alte Versuch nicht mehr retten.
+    expect(s.tage).toEqual({ "2027-01-01": 1, "2027-01-02": 2, "2027-01-05": 1 })
+    const r = await app<Zeile[]>("rangliste", c)
+    expect(r.map((z) => [z.gruppe, z.serie, z.aus, z.heute, z.gesamt])).toEqual([
+      ["januar", 2, 3, false, 4],
+      ["spaeter", 1, null, true, 4],
+    ])
+  })
+  it("zeigt bei mehreren späteren Versuchen nur den aktuellen", async () => {
+    const c = await dazu("Bert")
+    await abgleich(c, { "2027-01-02": 1 })
+    await heute("2027-01-05")
+    await app("neustart", c)
+    await heute("2027-01-08")
+    await app("neustart", c)
+    expect(await app<Zeile[]>("rangliste", c)).toHaveLength(1)
+    expect((await abgleich(c)).versuche).toEqual([{ start: "2027-01-02", aus: 2 }, { start: "2027-01-05", aus: 1 }])
+  })
+})
+
+describe("saetze", () => {
+  const satz = (anzahl: number, mehr: object = {}) =>
+    ({ id: crypto.randomUUID(), datum: "2027-01-03", beginn: "2027-01-03T10:00:00Z", dauer: 30, anzahl, art: null, ...mehr })
+  const sende = (code: string, ...s: object[]) => app("saetze", code, JSON.stringify(s))
+  it("addiert Sätze von zwei Handys, ohne einen doppelt zu zählen", async () => {
+    const c = await dazu("Bert")
+    const a = satz(10), b = satz(7)
+    await sende(c, a)
+    await abgleich(c, { "2027-01-03": 10 })
+    await sende(c, a, b)
+    expect((await abgleich(c, { "2027-01-03": 10 })).tage).toEqual({ "2027-01-03": 17 })
+  })
+  it("lässt einen Satz wachsen, aber nie schrumpfen", async () => {
+    const c = await dazu("Bert")
+    const a = satz(4)
+    await sende(c, a)
+    await sende(c, { ...a, anzahl: 9, dauer: 50 })
+    await sende(c, { ...a, anzahl: 2 })
+    const r = await db.query("select anzahl, dauer from privat.saetze")
+    expect(r.rows).toEqual([{ anzahl: 9, dauer: 50 }])
+  })
+  it("ignoriert Kaputtes und fremde Sätze", async () => {
+    const c = await dazu("Bert")
+    const d = await dazu("Dora")
+    const a = satz(4)
+    await sende(c, a)
+    await sende(d, { ...a, anzahl: 50 }, satz(0), satz(6000), satz(3, { datum: "2026-12-31" }), satz(3, { datum: "2027-01-04" }), satz(3, { id: "x" }), { quatsch: 1 })
+    expect((await db.query("select anzahl from privat.saetze")).rows).toEqual([{ anzahl: 4 }])
+    expect((await abgleich(d)).tage).toEqual({})
+    await expect(sende("x", a)).rejects.toThrow("code_falsch")
+  })
+  it("verschwindet mit dem Konto", async () => {
+    const c = await dazu("Bert")
+    await sende(c, satz(4))
+    await app("loeschen", c)
+    expect((await db.query("select 1 from privat.saetze")).rows).toEqual([])
   })
 })

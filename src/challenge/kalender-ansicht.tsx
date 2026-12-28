@@ -9,6 +9,7 @@ const TEXT: Record<TagArt, string> = {
   nein: "verpasst",
   heute: "heute noch offen",
   kommt: "kommt noch",
+  frei: "nicht mehr in der Wertung",
 }
 
 export function Kalender({ stand, heute }: { stand: Stand; heute: Datum }) {

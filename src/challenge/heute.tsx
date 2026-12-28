@@ -1,7 +1,13 @@
+import { useState } from "react"
 import { TAGE } from "./tage"
 import type { Lage } from "./tage"
 
 function texte(l: Lage): [string, string] {
+  if (l.phase === "aus")
+    return [
+      `Ausgeschieden an Tag ${l.tag}`,
+      `${l.tag === 1 ? "Diesmal war gleich der erste Tag offen." : `${l.tag - 1} ${l.tag === 2 ? "Stufe" : "Stufen"} hast du geschafft.`} Fang heute wieder bei 1 an oder trainier frei weiter.`,
+    ]
   if (l.phase === "vorher")
     return [
       l.nochTage === 1 ? "Morgen geht es los" : `Noch ${l.nochTage} Tage bis zum Start`,
@@ -24,16 +30,44 @@ function texte(l: Lage): [string, string] {
   ]
 }
 
-export function Heute({ lage: l, zuruf, onZaehlen }: { lage: Lage; zuruf: string; onZaehlen: () => void }) {
+type Props = {
+  lage: Lage
+  zuruf: string
+  onZaehlen: () => void
+  /** Neustart nach dem Ausscheiden. Liefert einen Fehlertext, wenn es nicht klappt. */
+  onNeu: () => Promise<string>
+}
+
+export function Heute({ lage: l, zuruf, onZaehlen, onNeu }: Props) {
   const [titel, text] = texte(l)
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState("")
   return (
     <main className="heute">
       <h1>{titel}</h1>
       <p>{text}</p>
       {zuruf && <p className="zuruf">{zuruf}</p>}
       <Treppe lage={l} />
-      <button className="haupt" onClick={onZaehlen}>
-        {l.phase !== "laeuft" ? "Mit Kamera üben" : l.noch === 0 ? "Weiter zählen" : "Mit Kamera zählen"}
+      {fehler && (
+        <p role="alert" className="fehler">
+          {fehler}
+        </p>
+      )}
+      {l.phase === "aus" && (
+        <button
+          className="haupt"
+          disabled={laeuft}
+          onClick={async () => {
+            setLaeuft(true)
+            setFehler(await onNeu())
+            setLaeuft(false)
+          }}
+        >
+          Neu starten bei Tag 1
+        </button>
+      )}
+      <button className={l.phase === "aus" ? "neben" : "haupt"} onClick={onZaehlen}>
+        {l.phase === "aus" ? "Frei trainieren" : l.phase !== "laeuft" ? "Mit Kamera üben" : l.noch === 0 ? "Weiter zählen" : "Mit Kamera zählen"}
       </button>
     </main>
   )
@@ -57,7 +91,7 @@ function Treppe({ lage: l }: { lage: Lage }) {
               <span>{tag}</span>
               {/* Die Zahl steht doppelt da, damit sie auf beiden Flächen lesbar ist. */}
               {l.phase !== "vorher" && (
-                <b style={{ height: `${Math.min(1, l.heute / l.tag) * 100}%` }}>
+                <b style={{ height: `${(l.phase === "aus" ? 0 : Math.min(1, l.heute / l.tag)) * 100}%` }}>
                   <span>{tag}</span>
                 </b>
               )}

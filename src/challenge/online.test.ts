@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, fehlerText, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde, zurufText } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -81,7 +81,7 @@ it("platzieren sortiert, teilt Plätze bei Gleichstand und trennt die Gruppen", 
     name, serie, gesamt, gruppe, heute: false, ich: false,
   })
   const alle = [z("Anna", 3, 6), z("Bert", 5, 9), z("Cleo", 5, 20), z("Dora", 9, 9, "spaeter")]
-  expect(platzieren(alle, "januar", "serie").map((x) => [x.platz, x.name])).toEqual([[1, "Bert"], [1, "Cleo"], [3, "Anna"]])
+  expect(platzieren(alle, "januar", "serie").map((x) => [x.platz, x.name])).toEqual([[1, "Bert"], [1, "Cleo"], [1, "Anna"]])
   expect(platzieren(alle, "januar", "gesamt").map((x) => x.name)).toEqual(["Cleo", "Bert", "Anna"])
   expect(platzieren(alle, "spaeter", "serie")).toHaveLength(1)
 })
@@ -101,4 +101,25 @@ it("zurufText nennt höchstens drei Namen", () => {
   expect(zurufText([z("Anna", 1)])).toBe("Anna 💪 feuert dich an.")
   expect(zurufText([z("Anna", 1), z("Bert", 2)])).toBe("Anna 💪 und Bert 🔥 feuern dich an.")
   expect(zurufText([z("A", 1), z("B", 2), z("C", 3), z("D", 4), z("E", 1)])).toBe("A 💪, B 🔥, C 👏 und 2 weitere feuern dich an.")
+})
+
+it("verbinde übernimmt frühere Versuche vom Konto", () => {
+  const versuche = [{ start: "2027-01-01", aus: 3 }]
+  expect(verbinde({ start: null, tage: {} }, { start: "2027-02-01", tage: {}, versuche })).toEqual({ start: "2027-02-01", tage: {}, versuche })
+})
+
+it("platzieren: Wer noch dabei ist, steht vor allen Ausgeschiedenen", () => {
+  const z = (name: string, gruppe: "januar" | "spaeter", serie: number, aus: number | null) =>
+    ({ name, gruppe, serie, aus, gesamt: 1, heute: false, ich: false })
+  const platz = (alle: Zeile[], g: "januar" | "spaeter") => platzieren(alle, g, "serie").map((x) => [x.platz, x.name])
+  // Start 1. Januar: Alle, die noch dabei sind, teilen sich Platz 1.
+  expect(platz([z("A", "januar", 22, null), z("B", "januar", 23, null), z("C", "januar", 8, 9), z("D", "januar", 12, 13)], "januar"))
+    .toEqual([[1, "B"], [1, "A"], [3, "D"], [4, "C"]])
+  expect(platz([z("A", "spaeter", 5, null), z("B", "spaeter", 9, null), z("C", "spaeter", 30, 31)], "spaeter"))
+    .toEqual([[1, "B"], [2, "A"], [3, "C"]])
+})
+
+it("gesamtSumme zählt jede Person nur einmal", () => {
+  const z = (name: string, gesamt: number) => ({ name, gesamt }) as Zeile
+  expect(gesamtSumme([z("A", 10), z("A", 10), z("B", 5)])).toBe(15)
 })

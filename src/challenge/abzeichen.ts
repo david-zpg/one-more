@@ -12,7 +12,6 @@ export function abzeichen(l: Lage, best: Best): Abzeichen[] {
   return [
     ...reihe("serie", da?.laengste ?? 0, [7, 30, 100, 200, 365], (n) => `${n} Tage in Folge`),
     ...reihe("gesamt", da?.gesamt ?? 0, [100, 1000, 10_000, 50_000], (n) => `${n} insgesamt`),
-    ...reihe("stufe", da ? da.geschafft.lastIndexOf(true) + 1 : 0, [50, 100, 200, 300], (n) => `Stufe ${n}`),
     ...reihe("minute", best.minute ?? 0, [30, 50], (n) => `${n} in 60 Sekunden`),
     ...reihe("pausenlos", best.pausenlos ?? 0, [50, 100], (n) => `${n} ohne Pause`),
     { id: "zeit50", name: "50 auf Zeit", ist: best.zeit50 ? 1 : 0, ziel: 1 },

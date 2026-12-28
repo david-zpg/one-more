@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { fehlerText, feuereAn, gruppenziel, platzieren, rufe, ZURUFE } from "./online"
+import { fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, ZURUFE } from "./online"
 import type { Gruppe, Konto, Zeile } from "./online"
 
 const GRUPPEN: [Gruppe, string][] = [
@@ -64,11 +64,11 @@ export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAn
     )
 
   // Zuerst die eigene Liste zeigen.
-  const offen = gruppe ?? zeilen?.find((z) => z.ich)?.gruppe ?? "januar"
+  const offen = gruppe ?? (zeilen?.find((z) => z.ich && !z.aus) ?? zeilen?.find((z) => z.ich))?.gruppe ?? "januar"
   const liste = platzieren(zeilen ?? [], offen, nach)
-  const summe = (zeilen ?? []).reduce((s, z) => s + z.gesamt, 0)
+  const summe = gesamtSumme(zeilen ?? [])
   const ziel = gruppenziel(summe)
-  const spitze = Math.max(1, liste[0]?.[nach] ?? 1)
+  const spitze = Math.max(1, ...liste.map((z) => z[nach]))
   return (
     <main className="seite">
       <h1>{nach === "serie" ? "Tage in Folge" : "Liegestütze gesamt"}</h1>
@@ -106,7 +106,7 @@ export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAn
         {liste.map((z) => (
           <li
             key={z.name}
-            className={z.ich ? "ich" : undefined}
+            className={`${z.ich ? "ich" : ""} ${z.aus ? "aus" : ""}`}
             style={{ "--anteil": z[nach] / spitze } as React.CSSProperties}
           >
             <span>{z.platz}</span>
@@ -114,6 +114,7 @@ export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAn
               {z.name}
               {z.ich && !beispiel && " (du)"}
               {z.heute && <small>heute geschafft</small>}
+              {z.aus && <small>ausgeschieden an Tag {z.aus}</small>}
             </strong>
             <strong>{z[nach].toLocaleString("de")}</strong>
             {!z.ich && (

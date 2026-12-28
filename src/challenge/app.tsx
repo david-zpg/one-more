@@ -17,20 +17,23 @@ import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, gruppeAusAdresse, holeBestwerte, holeZurufe, istWeg, ladeKonto, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeZurufe, istWeg, ladeKonto, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
-import { beispiel, datumBerlin, lade, lage, LEER, plusEins, stufeGeschafft } from "./tage"
+import { ladeSaetze, merke, ohneGesendete } from "./saetze"
+import type { Satz } from "./saetze"
+import { beispiel, datumBerlin, lade, lage, LEER, neuStart, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
 
 const SPEICHER = "liegestuetze-365"
 const KONTO = "liegestuetze-365-konto"
 const BEST = "liegestuetze-365-best"
+const SAETZE = "liegestuetze-365-saetze"
 const KEINE_ZURUFE: Zurufe = { bekommen: [], gesendet: {} }
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
 
-/** Nur im Testserver: ?beispiel zeigt Tag 23, ohne etwas zu speichern; ?beispiel=feier die Feier. */
+/** Nur im Testserver: ?beispiel zeigt Tag 23, ohne etwas zu speichern; =feier die Feier, =aus das Ausscheiden. */
 const FRAGE = new URLSearchParams(location.search).get("beispiel")
 const BEISPIEL = import.meta.env.DEV && FRAGE !== null
 /** Testwerkzeug; fehlt in der fertigen App. */
@@ -45,6 +48,7 @@ const BEISPIEL_LISTE: Zeile[] | undefined = BEISPIEL
         gesamt: Number(serie) * 12,
         heute: serie === 23,
         ich: name === "Du",
+        aus: name === "Kniefrei" ? 20 : name === "Montagsheld" ? 13 : null,
       })
     )
   : undefined
@@ -78,7 +82,11 @@ const schreib = (schluessel: string, wert: object | null) => {
 }
 
 function anfang() {
-  if (BEISPIEL) return beispiel(datumBerlin())
+  if (BEISPIEL) {
+    const b = beispiel(datumBerlin())
+    if (FRAGE === "aus") b.tage[Object.keys(b.tage)[17]] = 3
+    return b
+  }
   return lade(lies(SPEICHER))
 }
 
@@ -129,6 +137,15 @@ export function App() {
     if (!BEISPIEL) schreib(KONTO, konto)
   }, [konto])
 
+  /** Sätze, die noch nicht online sind. */
+  const [saetze, setSaetze] = useState<Satz[]>(() => (BEISPIEL ? [] : ladeSaetze(lies(SAETZE))))
+  const saetzeJetzt = useRef(saetze)
+  useEffect(() => {
+    saetzeJetzt.current = saetze
+    if (!BEISPIEL) schreib(SAETZE, saetze.length ? saetze : null)
+  }, [saetze])
+  const laufend = useRef<Satz | null>(null)
+
   const bestJetzt = useRef(best)
   useEffect(() => {
     bestJetzt.current = best
@@ -142,10 +159,16 @@ export function App() {
   const abgleich = useCallback(async () => {
     if (!code) return
     try {
-      const { start, tage } = await abgleichen(code, standJetzt.current)
+      const offen = saetzeJetzt.current.slice(0, 200)
+      if (offen.length) {
+        await sendeSaetze(code, offen)
+        if (codeJetzt.current !== code) return
+        setSaetze((s) => ohneGesendete(s, offen))
+      }
+      const { start, tage, versuche } = await abgleichen(code, standJetzt.current)
       // Inzwischen abgemeldet oder gelöscht: Die Antwort gehört nicht mehr hierher.
       if (codeJetzt.current !== code) return
-      setStand((s) => verbinde(s, { start, tage }))
+      setStand((s) => verbinde(s, { start, tage, versuche }))
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
@@ -187,9 +210,21 @@ export function App() {
     if (frames.current.length < MAX_BILDER) frames.current.push(f)
   }, [])
   const satzDatum = satz?.datum
+  const satzArt = satz?.art
   const onRep = useCallback(
-    () => setStand((s) => plusEins(s, satzDatum ?? datumBerlin())),
-    [satzDatum]
+    () => {
+      setStand((s) => plusEins(s, satzDatum ?? datumBerlin()))
+      if (!satzDatum) return
+      // Nach jedem Liegestütz merken: Schließt jemand die App mitten im Satz, fehlt trotzdem nichts.
+      const alt = laufend.current
+      const jetzt = new Date()
+      const satz: Satz = alt
+        ? { ...alt, anzahl: alt.anzahl + 1, dauer: Math.min(86400, Math.round((+jetzt - Date.parse(alt.beginn)) / 1000)) }
+        : { id: crypto.randomUUID(), datum: satzDatum, beginn: jetzt.toISOString(), dauer: 0, anzahl: 1, art: satzArt ?? null }
+      laufend.current = satz
+      setSaetze((s) => merke(s, satz))
+    },
+    [satzDatum, satzArt]
   )
 
   const l = lage(stand, heute)
@@ -199,6 +234,7 @@ export function App() {
 
   const starten = (art: Art | null) => {
     frames.current = []
+    laufend.current = null
     setAufbau(null)
     setErgebnis(null)
     setSatz({
@@ -207,7 +243,7 @@ export function App() {
       abzeichen: erreicht.map((a) => a.id),
       vorher: l.phase === "laeuft" ? l.heute : 0,
       ziel: l.phase === "laeuft" ? l.tag : null,
-      datum: l.phase === "laeuft" ? heute : null,
+      datum: l.phase === "laeuft" || l.phase === "aus" ? heute : null,
     })
   }
 
@@ -339,7 +375,26 @@ export function App() {
   return (
     <div className="app">
       <Kopf />
-      {reiter === "Heute" && <Heute lage={l} zuruf={zurufText(zurufe.bekommen)} onZaehlen={() => setAufbau({ art: null })} />}
+      {reiter === "Heute" && (
+        <Heute
+          lage={l}
+          zuruf={zurufText(zurufe.bekommen)}
+          onZaehlen={() => setAufbau({ art: null })}
+          onNeu={async () => {
+            if (code) {
+              // Erst alles vom Handy hochladen: Vielleicht war der Tag doch geschafft.
+              await abgleich()
+              try {
+                await starteNeu(code)
+              } catch (e) {
+                return fehlerText(e)
+              }
+              await abgleich()
+            } else setStand((s) => neuStart(s, heute))
+            return ""
+          }}
+        />
+      )}
       {reiter === "Challenges" && (
         <Challenges
           best={best}
@@ -376,6 +431,7 @@ export function App() {
                 onWeg={() => {
                   setStand(LEER)
                   setBest({})
+                  setSaetze([])
                   setBestliste([])
                   setZurufe(KEINE_ZURUFE)
                   setKonto(null)

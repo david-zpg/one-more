@@ -1,6 +1,8 @@
 /** Datum als JJJJ-MM-TT, immer in deutscher Zeit. */
 export type Datum = string
-export type Stand = { start: Datum | null; tage: Record<Datum, number> }
+/** Ein beendeter Versuch: „aus“ ist der erste nicht geschaffte Tag. */
+export type Versuch = { start: Datum; aus: number }
+export type Stand = { start: Datum | null; tage: Record<Datum, number>; versuche?: Versuch[] }
 
 export const LEER: Stand = { start: null, tage: {} }
 export const ERSTER_TAG: Datum = "2027-01-01"
@@ -23,11 +25,13 @@ export const tagesListe = (start: Datum, anzahl: number): Datum[] =>
 export type Lage =
   | { phase: "vorher"; nochTage: number }
   | {
-      phase: "laeuft" | "vorbei"
+      /** aus: Ein Tag wurde verpasst, „tag“ ist dann dieser Tag. */
+      phase: "laeuft" | "vorbei" | "aus"
       tag: number
       heute: number
       noch: number
       serie: number
+      /** Auch aus früheren Versuchen. */
       laengste: number
       gesamt: number
       /** Je Tag seit dem Start: Ziel erreicht? */
@@ -41,35 +45,51 @@ export function lage(stand: Stand, heute: Datum): Lage {
   const roh = Math.max(1, alsTag(heute) - alsTag(start) + 1)
   const tag = Math.min(roh, TAGE)
   const zahlen = tagesListe(start, tag).map((d) => stand.tage[d] ?? 0)
-  const geschafft = zahlen.map((n, i) => n > i)
-  let lauf = 0
-  let laengste = 0
-  let bisGestern = 0
-  geschafft.forEach((ja, i) => {
-    if (i === tag - 1) bisGestern = lauf
-    lauf = ja ? lauf + 1 : 0
-    laengste = Math.max(laengste, lauf)
-  })
+  const alle = zahlen.map((n, i) => n > i)
+  const frueher = Math.max(0, ...(stand.versuche ?? []).map((v) => v.aus - 1))
+  const gesamt = Object.values(stand.tage).reduce((a, b) => a + b, 0)
+  // Ein verpasster Tag beendet den Versuch. Nur heute ist noch offen.
+  const verpasst = alle.findIndex((ja, i) => !ja && (i < tag - 1 || roh > TAGE))
+  if (verpasst >= 0)
+    return {
+      phase: "aus",
+      tag: verpasst + 1,
+      heute: stand.tage[heute] ?? 0,
+      noch: 0,
+      serie: 0,
+      laengste: Math.max(frueher, verpasst),
+      gesamt,
+      geschafft: alle.slice(0, verpasst + 1),
+    }
+  const serie = alle.filter(Boolean).length
   const heuteZahl = roh > TAGE ? 0 : zahlen[tag - 1]
   return {
     phase: roh > TAGE ? "vorbei" : "laeuft",
     tag,
     heute: heuteZahl,
     noch: Math.max(0, tag - heuteZahl),
-    // Solange heute noch offen ist, gilt die Serie bis gestern.
-    serie: roh > TAGE ? lauf : lauf || bisGestern,
-    laengste,
-    gesamt: Object.values(stand.tage).reduce((a, b) => a + b, 0),
-    geschafft,
+    serie,
+    laengste: Math.max(frueher, serie),
+    gesamt,
+    geschafft: alle,
   }
 }
 
 export function plusEins(stand: Stand, heute: Datum): Stand {
-  if (lage(stand, heute).phase !== "laeuft") return stand
+  const { phase } = lage(stand, heute)
+  if (phase === "vorher" || phase === "vorbei") return stand
   return {
+    ...stand,
     start: stand.start ?? heute,
     tage: { ...stand.tage, [heute]: (stand.tage[heute] ?? 0) + 1 },
   }
+}
+
+/** Nach dem Ausscheiden heute wieder bei Tag 1 anfangen. Bisherige Liegestütze bleiben. */
+export function neuStart(stand: Stand, heute: Datum): Stand {
+  const l = lage(stand, heute)
+  if (l.phase !== "aus" || !stand.start) return stand
+  return { start: heute, tage: stand.tage, versuche: [...(stand.versuche ?? []), { start: stand.start, aus: l.tag }] }
 }
 
 const istDatum = (d: unknown): d is Datum =>
@@ -82,7 +102,12 @@ export function lade(text: string | null): Stand {
       s && istDatum(s.start) && s.tage && typeof s.tage === "object" &&
       Object.entries(s.tage).every(([d, n]) => istDatum(d) && Number.isInteger(n) && n >= 0)
     )
-      return { start: s.start, tage: s.tage }
+    {
+      const versuche = Array.isArray(s.versuche)
+        ? s.versuche.filter((v) => istDatum(v?.start) && Number.isInteger(v.aus))
+        : []
+      return { start: s.start, tage: s.tage, ...(versuche.length && { versuche }) }
+    }
   } catch {
     // kaputte Daten: neu anfangen
   }

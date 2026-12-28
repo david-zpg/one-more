@@ -2,11 +2,15 @@ import { expect, it } from "vitest"
 import { monate } from "./kalender"
 
 const stand = { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-02": 1, "2027-01-04": 2 } }
-it("färbt geschaffte, angefangene, verpasste und kommende Tage", () => {
+it("färbt geschaffte, angefangene und kommende Tage, nach dem Ausscheiden zählt keiner mehr", () => {
   const [januar] = monate(stand, "2027-01-04")
   expect(januar.name).toBe("Januar 2027")
-  expect(januar.tage.slice(0, 5).map((t) => t.art)).toEqual(["ja", "teil", "nein", "heute", "kommt"])
+  expect(januar.tage.slice(0, 5).map((t) => t.art)).toEqual(["ja", "teil", "frei", "frei", "frei"])
   expect(januar.tage).toHaveLength(31)
+  const art = (tage: object, heute: string) =>
+    monate({ start: "2027-01-01", tage: { ...tage } }, heute)[0].tage.slice(0, 4).map((t) => t.art)
+  expect(art({ "2027-01-01": 1 }, "2027-01-02")).toEqual(["ja", "heute", "kommt", "kommt"])
+  expect(art({ "2027-01-01": 1 }, "2027-01-03")).toEqual(["ja", "nein", "frei", "frei"])
 })
 it("beginnt die Woche mit Montag", () => {
   // Der 1. Januar 2027 ist ein Freitag, der 1. Februar ein Montag.

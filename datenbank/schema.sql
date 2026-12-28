@@ -26,6 +26,22 @@ create table if not exists privat.bestwerte (
   wert integer not null,
   primary key (person, art)
 );
+create table if not exists privat.versuche (
+  person uuid not null references privat.personen on delete cascade,
+  start date not null,
+  aus integer not null,
+  primary key (person, start)
+);
+create table if not exists privat.saetze (
+  id uuid primary key,
+  person uuid not null references privat.personen on delete cascade,
+  datum date not null,
+  beginn timestamptz not null,
+  dauer integer not null check (dauer between 0 and 86400),
+  anzahl integer not null check (anzahl between 1 and 5000),
+  art text
+);
+create index if not exists saetze_person on privat.saetze (person, datum);
 create table if not exists privat.zurufe (
   von uuid not null references privat.personen on delete cascade,
   an uuid not null references privat.personen on delete cascade,
@@ -35,6 +51,8 @@ create table if not exists privat.zurufe (
 );
 alter table privat.bestwerte enable row level security;
 alter table privat.zurufe enable row level security;
+alter table privat.versuche enable row level security;
+alter table privat.saetze enable row level security;
 alter table privat.einstellungen enable row level security;
 alter table privat.personen enable row level security;
 alter table privat.tage enable row level security;
@@ -55,6 +73,14 @@ begin
   if wer is null then raise exception 'code_falsch'; end if;
   return wer;
 end $$;
+
+-- Erster nicht geschaffter Tag eines Versuchs, der heute beginnt oder früher begann. Heute ist noch offen.
+create or replace function privat.aus(wer uuid, von date) returns integer
+language sql stable set search_path = '' as $$
+  select min(i) from generate_series(1, case when von is null then 0 else least(365, privat.heute() - von) end) i
+  left join privat.tage t on t.person = wer and t.datum = von + (i - 1)
+  where coalesce(t.anzahl, 0) < i
+$$;
 
 -- Steht hier noch der Platzhalter, bleibt der bisherige Gruppencode gültig.
 do $$ begin
@@ -110,7 +136,8 @@ begin
   update privat.personen set start = coalesce(start, (select min(datum) from privat.tage where person = p)) where id = p;
   return (
     select jsonb_build_object('name', x.name, 'start', x.start, 'tage',
-      coalesce((select jsonb_object_agg(datum, anzahl) from privat.tage where person = p), '{}'::jsonb))
+      coalesce((select jsonb_object_agg(datum, anzahl) from privat.tage where person = p), '{}'::jsonb),
+      'versuche', coalesce((select jsonb_agg(jsonb_build_object('start', v.start, 'aus', v.aus) order by v.start) from privat.versuche v where v.person = p), '[]'::jsonb))
     from privat.personen x where x.id = p);
 end $$;
 
@@ -121,22 +148,67 @@ declare
   h date := privat.heute();
 begin
   return (
-    with fertig as (
-      select t.person, t.datum, t.datum - (row_number() over (partition by t.person order by t.datum))::int as insel
-      from privat.tage t join privat.personen x on x.id = t.person
-      where t.anzahl >= t.datum - x.start + 1 and t.datum - x.start < 365
-    ), serien as (
-      -- Solange heute noch offen ist, gilt die Serie bis gestern.
-      select person, count(*) as serie from fertig group by person, insel having max(datum) >= least(h, (select start + 365 from privat.personen where id = person)) - 1
+    with stand as (
+      select x.id, x.name, x.start, privat.aus(x.id, x.start) as aus,
+        coalesce((select sum(anzahl) from privat.tage where person = x.id), 0) as gesamt,
+        coalesce(h - x.start < 365 and (select t.anzahl from privat.tage t where t.person = x.id and t.datum = h) > h - x.start, false) as heute
+      from privat.personen x
+    ), zeilen as (
+      select id, name, gesamt, aus, aus is null and heute as heute,
+        case when coalesce(start, h) <= date '2027-01-01' then 'januar' else 'spaeter' end as gruppe,
+        case when start is null then 0 when aus is not null then aus - 1
+          else least(365, h - start) + heute::int end as serie
+      from stand
+      union all
+      -- Wer neu gestartet ist, bleibt mit dem ersten Versuch in der Januar-Liste.
+      select s.id, s.name, s.gesamt, v.aus, false, 'januar', v.aus - 1
+      from privat.versuche v join stand s on s.id = v.person where v.start <= date '2027-01-01'
     )
     select coalesce(jsonb_agg(jsonb_build_object(
-      'name', x.name,
-      'gruppe', case when coalesce(x.start, h) <= date '2027-01-01' then 'januar' else 'spaeter' end,
-      'serie', coalesce(s.serie, 0),
-      'gesamt', coalesce((select sum(anzahl) from privat.tage where person = x.id), 0),
-      'heute', exists (select 1 from fertig f where f.person = x.id and f.datum = h),
-      'ich', x.id = p) order by lower(x.name)), '[]'::jsonb)
-    from privat.personen x left join serien s on s.person = x.id);
+      'name', name, 'gruppe', gruppe, 'serie', serie, 'gesamt', gesamt, 'heute', heute, 'aus', aus,
+      'ich', id = p) order by lower(name), gruppe), '[]'::jsonb)
+    from zeilen);
+end $$;
+
+-- Nach dem Ausscheiden heute wieder bei Tag 1 anfangen. Der alte Versuch bleibt stehen.
+create or replace function public.neustart(code text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  s date; a int;
+begin
+  select start into s from privat.personen where id = p for update;
+  a := privat.aus(p, s);
+  if a is null then raise exception 'noch_dabei'; end if;
+  insert into privat.versuche values (p, s, a);
+  update privat.personen set start = privat.heute() where id = p;
+end $$;
+
+-- Nimmt einzelne Sätze an. Dieselbe Kennung zählt nur einmal, darum ergibt die Summe auch bei zwei Handys den richtigen Tag.
+create or replace function public.saetze(code text, neu jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  s date; x jsonb; i uuid; d date; b timestamptz; sek int; n int; k text;
+begin
+  select start into s from privat.personen where id = p;
+  for x in select * from jsonb_array_elements(case when jsonb_typeof(neu) = 'array' then neu else '[]'::jsonb end) limit 400 loop
+    begin
+      i := (x->>'id')::uuid; d := (x->>'datum')::date; b := (x->>'beginn')::timestamptz;
+      sek := (x->>'dauer')::int; n := (x->>'anzahl')::int;
+    exception when others then continue; end;
+    if i is null or d is null or b is null or sek is null or n is null then continue; end if;
+    if d < date '2027-01-01' or d > privat.heute() or n not between 1 and 5000 or sek not between 0 and 86400 then continue; end if;
+    k := case when x->>'art' in ('minute', 'pausenlos', 'zeit50', 'zeit100') then x->>'art' end;
+    if (select count(*) from privat.saetze where person = p and datum = d and id <> i) >= 200 then continue; end if;
+    insert into privat.saetze as alt values (i, p, d, b, sek, n, k)
+      on conflict (id) do update set anzahl = greatest(alt.anzahl, excluded.anzahl), dauer = greatest(alt.dauer, excluded.dauer)
+      where alt.person = p;
+    if not found or d < coalesce(s, d) then continue; end if;
+    insert into privat.tage as t
+      select p, d, least(5000, sum(anzahl)) from privat.saetze where person = p and datum = d
+      on conflict (person, datum) do update set anzahl = greatest(t.anzahl, excluded.anzahl);
+  end loop;
 end $$;
 
 -- Nimmt die eigenen Bestwerte an und gibt die der Gruppe zurück. Zeiten in Zehntelsekunden.
@@ -204,5 +276,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb) to anon;

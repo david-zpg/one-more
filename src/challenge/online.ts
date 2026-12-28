@@ -1,4 +1,5 @@
 import type { Best, BestZeile } from "./challenges"
+import type { Satz } from "./saetze"
 import type { Stand } from "./tage"
 
 /** Beides darf öffentlich sein: Die Datenbank erlaubt damit nur die freigegebenen Funktionen. */
@@ -14,6 +15,8 @@ export type Zeile = {
   gesamt: number
   heute: boolean
   ich: boolean
+  /** Tag, an dem die Person ausgeschieden ist. */
+  aus?: number | null
 }
 type Holen = (url: string, init: RequestInit) => Promise<Response>
 
@@ -52,6 +55,10 @@ export const fehlerText = (e: unknown) =>
   FEHLER[e instanceof Error ? e.message : ""] ?? "Das hat nicht geklappt. Versuch es gleich noch mal."
 
 const ZIELE = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000]
+/** Wer neu gestartet ist, steht in beiden Listen, zählt hier aber nur einmal. */
+export const gesamtSumme = (alle: Zeile[]) =>
+  [...new Map(alle.map((z) => [z.name, z.gesamt])).values()].reduce((a, b) => a + b, 0)
+
 /** Gemeinsames Ziel aller: Ist eins erreicht, kommt das nächste. */
 export const gruppenziel = (summe: number) =>
   ZIELE.find((z) => z > summe) ?? (Math.floor(summe / 1_000_000) + 1) * 1_000_000
@@ -71,13 +78,21 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
   const tage = { ...konto.tage }
   for (const [d, n] of Object.entries(handy.tage))
     if (start && d >= start) tage[d] = Math.max(tage[d] ?? 0, n)
-  return { start, tage }
+  return { start, tage, ...(konto.versuche?.length && { versuche: konto.versuche }) }
 }
 
 /** Schickt die Tage vom Handy und bekommt den gemeinsamen Stand zurück. */
 export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
   return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
 }
+
+export const sendeSaetze = (code: string, neu: Satz[]) => rufe<null>("saetze", { code, neu })
+
+/** War die Antwort verloren gegangen, hat der Neustart schon geklappt. */
+export const starteNeu = (code: string) =>
+  rufe<null>("neustart", { code }).catch((e: unknown) => {
+    if (!(e instanceof Error && e.message === "noch_dabei")) throw e
+  })
 
 /** Schickt die eigenen Bestwerte und bekommt die der ganzen Gruppe zurück. */
 export const holeBestwerte = (code: string, neu: Best) => rufe<BestZeile[]>("bestwerte", { code, neu })
@@ -111,8 +126,11 @@ export function ladeKonto(text: string | null): Konto | null {
 }
 
 export function platzieren(alle: Zeile[], gruppe: Gruppe, nach: "serie" | "gesamt") {
+  // Bei „Start 1. Januar“ sind alle gleichauf, die noch dabei sind. Ausgeschiedene stehen immer dahinter.
+  const wert = (z: Zeile) =>
+    nach === "gesamt" ? z.gesamt : z.aus ? z.serie - 1000 : gruppe === "januar" ? 0 : z.serie
   const liste = alle
     .filter((z) => z.gruppe === gruppe)
-    .sort((a, b) => b[nach] - a[nach] || a.name.localeCompare(b.name, "de"))
-  return liste.map((z) => ({ ...z, platz: liste.findIndex((x) => x[nach] === z[nach]) + 1 }))
+    .sort((a, b) => wert(b) - wert(a) || b[nach] - a[nach] || a.name.localeCompare(b.name, "de"))
+  return liste.map((z) => ({ ...z, platz: liste.findIndex((x) => wert(x) === wert(z)) + 1 }))
 }
