@@ -110,3 +110,25 @@ dd { font-weight: 800; }
   .treppe b { animation: none; }
   .fuellung { transition: none; }
 }
+
+/* Anmelden und Konto */
+h2 { margin: 0; font-size: 1.3rem; line-height: 1.2; font-weight: 800; }
+button:disabled { opacity: 0.55; }
+.links { justify-self: start; align-self: flex-start; padding: 0; }
+.felder { display: grid; gap: 16px; }
+.felder label { display: grid; gap: 6px; font-weight: 600; }
+.felder input { min-height: 58px; width: 100%; padding: 0 14px; border: 2px solid var(--leise); border-radius: 12px; background: #fff; color: inherit; font: inherit; font-size: 1.35rem; }
+.felder input:focus-visible { outline: 3px solid var(--blau); outline-offset: 1px; }
+.fehler { padding: 10px 14px; background: #fff; border-left: 6px solid var(--heute); }
+.code { display: block; padding: 18px 8px; background: #fff; border-radius: 12px; text-align: center; font-size: clamp(1.25rem, 6vw, 1.7rem); font-weight: 800; font-variant-numeric: tabular-nums; user-select: all; -webkit-user-select: all; }
+.konto { display: grid; gap: 4px; justify-items: start; padding-top: 16px; }
+.konto .neben { padding: 0; }
+.konto .code, .konto .frage, .konto .fehler { width: 100%; }
+.frage { display: grid; gap: 8px; padding: 16px; background: #fff; border-radius: 12px; }
+.gefahr { min-height: 54px; border-radius: 12px; background: #b3261e; color: #fff; font-weight: 700; }
+.daten summary { min-height: 48px; display: flex; align-items: center; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.daten p { margin-bottom: 10px; font-size: 1rem; }
+.rang small { display: block; font-size: 0.85rem; font-weight: 500; }
+.app > .seite { display: block; }
+.app > .seite > * + * { margin-top: 16px; }
+.keil { display: block; height: min(34dvh, 340px); }

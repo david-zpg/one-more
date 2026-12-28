@@ -1,7 +1,7 @@
 import { TAGE } from "./tage"
 import type { Lage } from "./tage"
 
-export function Jahr({ lage: l }: { lage: Lage }) {
+export function Jahr({ lage: l, children }: { lage: Lage; children?: React.ReactNode }) {
   const da = l.phase === "vorher" ? null : l
   const tage = (n: number) => `${n} ${n === 1 ? "Tag" : "Tage"}`
   const fertig = da ? da.geschafft.filter(Boolean).length : 0
@@ -40,6 +40,7 @@ export function Jahr({ lage: l }: { lage: Lage }) {
           <dd>{tage(da?.laengste ?? 0)}</dd>
         </div>
       </dl>
+      {children}
     </main>
   )
 }

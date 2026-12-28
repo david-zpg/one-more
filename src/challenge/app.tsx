@@ -6,10 +6,14 @@ import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
+import { Anmelden, KontoBereich, NeuerCode } from "./konto"
+import { abgleichen, gruppeAusAdresse, ladeKonto, verbinde } from "./online"
+import type { Konto, Zeile } from "./online"
 import { Rangliste } from "./rangliste"
-import { beispiel, datumBerlin, lade, lage, plusEins } from "./tage"
+import { beispiel, datumBerlin, lade, lage, LEER, plusEins } from "./tage"
 
 const SPEICHER = "liegestuetze-365"
+const KONTO = "liegestuetze-365-konto"
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
 
@@ -18,13 +22,38 @@ const BEISPIEL = import.meta.env.DEV && new URLSearchParams(location.search).has
 /** Testwerkzeug; fehlt in der fertigen App. */
 const Aufnahme = import.meta.env.DEV ? lazy(() => import("../zaehlen/aufnahme")) : null
 
+const BEISPIEL_LISTE: Zeile[] | undefined = BEISPIEL
+  ? [["Eisenbert", 23], ["Frau Planke", 23], ["Du", 22], ["Kniefrei", 19], ["Montagsheld", 12]].map(
+      ([name, serie]) => ({
+        name: String(name),
+        gruppe: "januar",
+        serie: Number(serie),
+        gesamt: Number(serie) * 12,
+        heute: serie === 23,
+        ich: name === "Du",
+      })
+    )
+  : undefined
+
+const lies = (schluessel: string) => {
+  try {
+    return localStorage.getItem(schluessel)
+  } catch {
+    return null
+  }
+}
+const schreib = (schluessel: string, wert: object | null) => {
+  try {
+    if (wert) localStorage.setItem(schluessel, JSON.stringify(wert))
+    else localStorage.removeItem(schluessel)
+  } catch {
+    // Speicher gesperrt (privater Modus): gilt nur bis zum Schließen.
+  }
+}
+
 function anfang() {
   if (BEISPIEL) return beispiel(datumBerlin())
-  try {
-    return lade(localStorage.getItem(SPEICHER))
-  } catch {
-    return lade(null)
-  }
+  return lade(lies(SPEICHER))
 }
 
 const REITER = ["Heute", "Rangliste", "Mein Jahr"] as const
@@ -39,14 +68,44 @@ export function App() {
   const [ergebnis, setErgebnis] = useState<number | null>(null)
   const frames = useRef<Frame[]>([])
 
+  const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
+  const [neu, setNeu] = useState(false)
+  const [anmelden, setAnmelden] = useState(!konto && !BEISPIEL)
+  const [online, setOnline] = useState<"offen" | "ok" | "fehler">("offen")
+  const [version, setVersion] = useState(0)
+
+  const standJetzt = useRef(stand)
   useEffect(() => {
-    if (BEISPIEL) return
-    try {
-      if (stand.start) localStorage.setItem(SPEICHER, JSON.stringify(stand))
-    } catch {
-      // Speicher gesperrt (privater Modus): Stand gilt nur bis zum Schließen.
-    }
+    standJetzt.current = stand
+    if (!BEISPIEL) schreib(SPEICHER, stand.start ? stand : null)
   }, [stand])
+  useEffect(() => {
+    if (!BEISPIEL) schreib(KONTO, konto)
+  }, [konto])
+
+  // Abgleich beim Öffnen, nach jedem Satz, beim Zurückkommen und wenn das Netz wieder da ist.
+  const code = konto?.code
+  const abgleich = useCallback(async () => {
+    if (!code) return
+    try {
+      const { start, tage } = await abgleichen(code, standJetzt.current, datumBerlin())
+      setStand((s) => verbinde(s, { start, tage }))
+      setOnline("ok")
+      setVersion((v) => v + 1)
+    } catch {
+      setOnline("fehler")
+    }
+  }, [code])
+  useEffect(() => {
+    void abgleich()
+    const da = () => document.visibilityState === "visible" && void abgleich()
+    window.addEventListener("online", da)
+    document.addEventListener("visibilitychange", da)
+    return () => {
+      window.removeEventListener("online", da)
+      document.removeEventListener("visibilitychange", da)
+    }
+  }, [abgleich])
 
   // Nach Mitternacht oder beim Zurückkommen in die App den Tag neu bestimmen.
   useEffect(() => {
@@ -89,9 +148,24 @@ export function App() {
           satz.ton.close()
           setSatz(null)
           setErgebnis(anzahl)
+          void abgleich()
         }}
       />
     )
+
+  if (anmelden)
+    return (
+      <Anmelden
+        gruppe={gruppeAusAdresse(location.hash)}
+        onKonto={(k, istNeu) => {
+          setKonto(k)
+          setNeu(istNeu)
+          setAnmelden(false)
+        }}
+        onSpaeter={() => setAnmelden(false)}
+      />
+    )
+  if (konto && neu) return <NeuerCode konto={konto} onWeiter={() => setNeu(false)} />
 
   if (aufbau)
     return (
@@ -145,8 +219,41 @@ export function App() {
   return (
     <div className="app">
       {reiter === "Heute" && <Heute lage={l} onZaehlen={() => setAufbau(true)} />}
-      {reiter === "Rangliste" && <Rangliste />}
-      {reiter === "Mein Jahr" && <Jahr lage={l} />}
+      {reiter === "Rangliste" && (
+        <Rangliste
+          konto={konto}
+          version={version}
+          beispiel={BEISPIEL_LISTE}
+          onAnmelden={() => setAnmelden(true)}
+        />
+      )}
+      {reiter === "Mein Jahr" && (
+        <Jahr lage={l}>
+          {konto ? (
+            <>
+              {online === "fehler" && (
+                <p role="status" className="fehler">
+                  Dein Stand ist noch nicht online gespeichert. Ich versuche es wieder, sobald du die
+                  App öffnest.
+                </p>
+              )}
+              <KontoBereich
+                konto={konto}
+                onWeg={() => {
+                  setStand(LEER)
+                  setKonto(null)
+                  setReiter("Heute")
+                  setAnmelden(true)
+                }}
+              />
+            </>
+          ) : (
+            <button className="neben links" onClick={() => setAnmelden(true)}>
+              Anmelden und online speichern
+            </button>
+          )}
+        </Jahr>
+      )}
       <nav>
         {REITER.map((r) => (
           <button key={r} aria-current={r === reiter ? "page" : undefined} onClick={() => setReiter(r)}>
