@@ -7,7 +7,7 @@ export const POSE_LANDMARK_COUNT = 33
 
 export type State = "IDLE" | "READY" | "DOWN" | "UP" | "LOST"
 
-export type WarnCode = "low_visibility" | "no_pose" | "not_plank" | "knees"
+export type WarnCode = "low_visibility" | "no_pose" | "not_plank" | "knees" | "legs"
 
 export type EngineEvent =
   | { type: "state"; from: State; to: State; t: number }

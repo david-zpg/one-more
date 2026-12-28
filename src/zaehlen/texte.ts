@@ -22,6 +22,8 @@ export function hinweis(status: SessionStatus, state: State, grund: WarnCode | n
   if (status === "loading") return "Kamera startet …"
   if (status !== "running") return ""
   if (grund === "knees" && state !== "LOST") return "Knie hoch! Auf den Knien zählt es nicht."
+  if (grund === "legs" && state !== "LOST")
+    return "Dreh dich etwas schräg, ich muss deine Beine sehen."
   switch (state) {
     case "IDLE":
       return "Streck die Arme, dann geht es los."

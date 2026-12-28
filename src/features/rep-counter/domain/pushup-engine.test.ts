@@ -33,8 +33,22 @@ describe("PushupEngine", () => {
   it("zählt nach Knie-Liegestützen richtige wieder mit", () =>
     expect(run([...rep(0, 0.6, { legs: "knees" }), ...rep(1000)]).count).toBe(1))
 
-  it("zählt von vorne, auch wenn die Beine verdeckt sind", () =>
-    expect(run(rep(0, 0.6, { legVisibility: 0.2 })).count).toBe(1))
+  it("zählt nicht, wenn die Beine verdeckt sind, und sagt warum", () => {
+    const { events, count } = run(rep(0, 0.6, { legVisibility: 0.2 }))
+    expect(count).toBe(0)
+    expect(codes(events)).toEqual(["legs"])
+  })
+
+  it("verzeiht, wenn die Beine nur kurz verdeckt sind, aber nicht die meiste Zeit", () => {
+    const verdeckt = (von: number, bis: number) =>
+      rep().map((f, i) =>
+        i >= von && i <= bis
+          ? { ...f, landmarks: f.landmarks.map((l, k) => (k >= 25 && k <= 28 ? { ...l, visibility: 0.1 } : l)) }
+          : f
+      )
+    expect(run(verdeckt(8, 9)).count).toBe(1)
+    expect(run(verdeckt(7, 17)).count).toBe(0)
+  })
 
   it("zählt Armbeugen im Stehen nicht", () => {
     const curls = [0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1, 0.7, 0.3, 0, 0, 0, 0]

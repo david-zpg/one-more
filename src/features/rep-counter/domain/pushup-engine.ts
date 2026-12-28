@@ -3,7 +3,7 @@ import { POSE_LANDMARK_COUNT } from "./types"
 import type { Counter, EngineEvent, Frame, Snapshot, State, WarnCode } from "./types"
 
 /** Warum ein Bild nicht gewertet wird. */
-type Rejection = Exclude<WarnCode, "no_pose" | "knees">
+type Rejection = Exclude<WarnCode, "no_pose" | "knees" | "legs">
 
 type Pose = {
   /** Höhe der Schulter über der Hand. */
@@ -35,6 +35,8 @@ export const PUSHUP = {
   minKneeAngle: 135,
   minKneeVisibility: 0.5,
   minAnkleVisibility: 0.4,
+  /** In so vielen Bildern eines Liegestützes müssen Knie und Knöchel zu sehen sein. */
+  minLegShare: 0.5,
   /** Die gestreckte Armhöhe ist der größte Wert der letzten Zeit. */
   referenceMs: 3000,
 }
@@ -163,10 +165,11 @@ export class PushupEngine implements Counter {
       this.transition("READY", t, events)
       return
     }
-    // Von vorne sind die Beine oft verdeckt; dann lässt sich die Knielage nicht prüfen.
-    if (this.knees.length > 0 && median(this.knees) < PUSHUP.minKneeAngle) {
+    // Ohne sichtbare Beine lässt sich nicht prüfen, ob jemand auf den Knien ist.
+    const legsHidden = this.knees.length < this.handShifts.length * PUSHUP.minLegShare
+    if (legsHidden || median(this.knees) < PUSHUP.minKneeAngle) {
       this.transition("READY", t, events)
-      events.push({ type: "warning", code: "knees", t })
+      events.push({ type: "warning", code: legsHidden ? "legs" : "knees", t })
       return
     }
     this.count++

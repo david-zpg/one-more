@@ -28,6 +28,8 @@ describe("hinweis", () => {
     ["LOST", "low_visibility", "Arme und Beine müssen im Bild sein."],
     ["READY", "knees", "Knie hoch! Auf den Knien zählt es nicht."],
     ["DOWN", "knees", "Knie hoch! Auf den Knien zählt es nicht."],
+    ["READY", "legs", "Dreh dich etwas schräg, ich muss deine Beine sehen."],
+    ["DOWN", "legs", "Dreh dich etwas schräg, ich muss deine Beine sehen."],
     ["LOST", "knees", "Arme und Beine müssen im Bild sein."],
     ["IDLE", null, "Streck die Arme, dann geht es los."],
     ["DOWN", null, "Hoch!"],
