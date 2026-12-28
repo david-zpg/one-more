@@ -7,7 +7,7 @@ export const POSE_LANDMARK_COUNT = 33
 
 export type State = "IDLE" | "READY" | "DOWN" | "UP" | "LOST"
 
-export type WarnCode = "low_visibility" | "no_pose" | "not_plank" | "knees" | "legs"
+export type WarnCode = "low_visibility" | "no_pose" | "not_plank" | "knees"
 
 export type EngineEvent =
   | { type: "state"; from: State; to: State; t: number }
@@ -39,8 +39,6 @@ export type Snapshot = {
   count: number
   angle: number | null
   lastRepAt: number | null
-  /** Die Beine sind gerade kaum zu sehen, so würde nichts zählen. */
-  legsHidden?: boolean
 }
 
 /** Zähler, den die Sitzung Bild für Bild füttert. */

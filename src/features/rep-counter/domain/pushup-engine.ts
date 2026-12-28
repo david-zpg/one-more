@@ -3,7 +3,7 @@ import { POSE_LANDMARK_COUNT } from "./types"
 import type { Counter, EngineEvent, Frame, Snapshot, State, WarnCode } from "./types"
 
 /** Warum ein Bild nicht gewertet wird. */
-type Rejection = Exclude<WarnCode, "no_pose" | "knees" | "legs">
+type Rejection = Exclude<WarnCode, "no_pose" | "knees">
 
 type Pose = {
   /** Höhe der Schulter über der Hand. */
@@ -35,10 +35,8 @@ export const PUSHUP = {
   minKneeAngle: 135,
   minKneeVisibility: 0.5,
   minAnkleVisibility: 0.4,
-  /** In so vielen Bildern eines Liegestützes müssen Knie und Knöchel zu sehen sein. */
+  /** Der Kniewinkel gilt nur, wenn die Beine in so vielen Bildern eines Liegestützes zu sehen sind. */
   minLegShare: 0.5,
-  /** So lange zurück wird geschaut, ob die Beine gerade zu sehen sind. */
-  legsMs: 1000,
   /** Die gestreckte Armhöhe ist der größte Wert der letzten Zeit. */
   referenceMs: 3000,
 }
@@ -71,7 +69,6 @@ export class PushupEngine implements Counter {
   private downAt = 0
   private handShifts: number[] = []
   private knees: number[] = []
-  private legs: { t: number; visible: boolean }[] = []
 
   reset(): void {
     this.state = "IDLE"
@@ -84,13 +81,7 @@ export class PushupEngine implements Counter {
   }
 
   snapshot(): Snapshot {
-    return {
-      state: this.state,
-      count: this.count,
-      angle: this.elbow,
-      lastRepAt: this.lastRepAt,
-      legsHidden: this.legsHidden(),
-    }
+    return { state: this.state, count: this.count, angle: this.elbow, lastRepAt: this.lastRepAt }
   }
 
   step(frame: Frame): EngineEvent[] {
@@ -109,8 +100,6 @@ export class PushupEngine implements Counter {
     this.goodFrames++
     this.height = smooth(this.height, pose.height)
     this.elbow = smooth(this.elbow, pose.elbow)
-    this.legs = this.legs.filter((l) => t - l.t <= PUSHUP.legsMs)
-    this.legs.push({ t, visible: kneeAngle(frame) !== null })
     this.advance(frame, pose, this.height, this.elbow, events)
     return events
   }
@@ -161,14 +150,6 @@ export class PushupEngine implements Counter {
     }
   }
 
-  /** Erst nach einer halben Sekunde, damit einzelne Bilder keinen Hinweis auslösen. */
-  private legsHidden(): boolean {
-    if (!this.legs.length || this.legs[this.legs.length - 1].t - this.legs[0].t < PUSHUP.legsMs / 2)
-      return false
-    const visible = this.legs.filter((l) => l.visible).length
-    return visible < this.legs.length * PUSHUP.minLegShare
-  }
-
   private collect(frame: Frame, pose: Pose): void {
     this.handShifts.push(Math.hypot(pose.handX - this.hand.x, pose.handY - this.hand.y))
     const knee = kneeAngle(frame)
@@ -184,11 +165,12 @@ export class PushupEngine implements Counter {
       this.transition("READY", t, events)
       return
     }
-    // Ohne sichtbare Beine lässt sich nicht prüfen, ob jemand auf den Knien ist.
-    const legsHidden = this.knees.length < this.handShifts.length * PUSHUP.minLegShare
-    if (legsHidden || median(this.knees) < PUSHUP.minKneeAngle) {
+    // Ohne sichtbare Beine lässt sich nicht prüfen, ob jemand auf den Knien ist. Dann zählt es.
+    const legsSeen =
+      this.knees.length > 0 && this.knees.length >= this.handShifts.length * PUSHUP.minLegShare
+    if (legsSeen && median(this.knees) < PUSHUP.minKneeAngle) {
       this.transition("READY", t, events)
-      events.push({ type: "warning", code: legsHidden ? "legs" : "knees", t })
+      events.push({ type: "warning", code: "knees", t })
       return
     }
     this.count++
@@ -219,7 +201,6 @@ export class PushupEngine implements Counter {
     this.elbow = null
     this.recent = []
     this.knees = []
-    this.legs = []
   }
 
   private transition(to: State, t: number, events: EngineEvent[]): void {
