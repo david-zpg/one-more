@@ -17,11 +17,14 @@ import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { ladeSaetze, merke, ohneGesendete } from "./saetze"
 import type { Satz } from "./saetze"
+import { mitOffenen } from "./statistik"
+import type { Training } from "./statistik"
+import { Statistik } from "./statistik-ansicht"
 import { beispiel, datumBerlin, lade, lage, LEER, neuStart, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
 import { fortschritt, plusTage, zustand } from "./wettbewerbe"
@@ -85,6 +88,10 @@ const BEISPIEL_WETT: Wettbewerb[] | null = BEISPIEL
     })()
   : null
 
+const BEISPIEL_TRAINING: Training = BEISPIEL
+  ? Object.fromEntries(Object.entries(beispiel(datumBerlin()).tage).map(([d, n]) => [d, { saetze: Math.ceil(n / 12), dauer: n * 3 }]))
+  : {}
+
 const lies = (schluessel: string) => {
   try {
     return localStorage.getItem(schluessel)
@@ -139,6 +146,7 @@ export function App() {
   const [bestliste, setBestliste] = useState(BEISPIEL_BESTLISTE)
   const [zurufe, setZurufe] = useState(BEISPIEL_ZURUFE)
   const [wettbewerbe, setWettbewerbe] = useState(BEISPIEL_WETT)
+  const [training, setTraining] = useState(BEISPIEL_TRAINING)
   const [wettFehler, setWettFehler] = useState(false)
   const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
   const [farbe, setFarbe] = useState(gemerkteFarbe)
@@ -194,10 +202,11 @@ export function App() {
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
-      const [b, z, w] = await Promise.allSettled([
+      const [b, z, w, t] = await Promise.allSettled([
         holeBestwerte(code, bestJetzt.current),
         holeZurufe(code),
         holeWettbewerbe(code),
+        holeTraining(code),
       ])
       if (codeJetzt.current !== code) return
       if (b.status === "fulfilled") {
@@ -206,6 +215,7 @@ export function App() {
         setBest((alt) => verbindeBest(alt, eigene))
       }
       if (z.status === "fulfilled") setZurufe(z.value)
+      if (t.status === "fulfilled") setTraining(t.value)
       setWettFehler(w.status === "rejected")
       if (w.status === "fulfilled") setWettbewerbe(w.value)
     } catch (e) {
@@ -256,6 +266,7 @@ export function App() {
   )
 
   const l = lage(stand, heute)
+  const trainingAlle = mitOffenen(training, saetze)
 
   const alleAbzeichen = abzeichen(l, best)
   const erreicht = alleAbzeichen.filter((a) => a.ist >= a.ziel)
@@ -476,7 +487,8 @@ export function App() {
       )}
       {reiter === "Mein Jahr" && (
         <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
-          <Kalender stand={stand} heute={heute} />
+          <Kalender stand={stand} heute={heute} training={trainingAlle} />
+          <Statistik stand={stand} heute={heute} training={trainingAlle} />
           <AbzeichenListe alle={alleAbzeichen} />
           {konto ? (
             <>
@@ -496,6 +508,7 @@ export function App() {
                   setBestliste([])
                   setZurufe(KEINE_ZURUFE)
                   setWettbewerbe(null)
+                  setTraining({})
                   setKonto(null)
                   setOnline("offen")
                   setReiter("Heute")

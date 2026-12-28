@@ -238,6 +238,16 @@ begin
   end loop;
 end $$;
 
+-- Nur die eigenen Sätze, je Tag zusammengezählt.
+create or replace function public.training(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  return (
+    select coalesce(jsonb_object_agg(q.datum, jsonb_build_object('saetze', q.n, 'dauer', q.dauer)), '{}'::jsonb)
+    from (select datum, count(*) as n, sum(dauer) as dauer from privat.saetze where person = p group by datum) q);
+end $$;
+
 -- Challenges. Der Stand wird immer aus den gespeicherten Tagen berechnet, so zählt jeder Satz überall und nie doppelt.
 create or replace function privat.leute(w privat.wettbewerbe, p uuid) returns jsonb
 language sql stable set search_path = '' as $$
@@ -398,5 +408,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text) to anon;

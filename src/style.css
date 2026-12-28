@@ -192,11 +192,14 @@ nav button { padding: 0 2px; font-size: clamp(0.85rem, 4vw, 1rem); }
 
 /* Kalender */
 .kalender > div { display: flex; align-items: center; justify-content: space-between; }
-.kalender button { width: 48px; font-size: 1.8rem; font-weight: 800; line-height: 1; }
+.kalender > div button { width: 48px; font-size: 1.8rem; font-weight: 800; line-height: 1; }
 .kalender ol { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 0 6px; text-align: center; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
 .kalender li[aria-hidden] { color: var(--leise); font-size: 0.85rem; }
-.kalender li[class] { min-height: 38px; display: grid; place-items: center; transform: skewX(-9deg); font-weight: 700; }
-.kalender li span { transform: skewX(9deg); }
+.kalender li[class] { min-height: 44px; display: grid; transform: skewX(-9deg); font-weight: 700; }
+.kalender li button { width: 100%; min-height: 44px; padding: 0; font-weight: inherit; }
+.kalender li [aria-pressed="true"] { outline: 3px solid var(--fokus); outline-offset: 1px; }
+.tag-info { min-height: 3.2em; margin-top: 12px; }
+.tag-info strong { display: block; }
 .kalender .ja { background: var(--gruen); color: var(--nacht); }
 .kalender .teil { background: linear-gradient(to top, var(--gruen) 35%, var(--flaeche) 35%); box-shadow: inset 0 0 0 2px var(--nein); }
 .kalender .nein { box-shadow: inset 0 0 0 2px var(--nein); }
@@ -264,3 +267,13 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 .mein-platz { font-weight: 800; }
 .wertung { display: grid; grid-template-columns: repeat(3, 1fr); }
 .wertung button { padding: 0 4px; font-size: 1rem; }
+
+/* Statistik */
+.verlauf { margin: 8px 0 12px; }
+.verlauf > p { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.verlauf strong { font-size: 1.7rem; line-height: 1.2; font-weight: 900; font-style: italic; }
+.verlauf > div { display: flex; height: 130px; gap: 4px; padding: 0 10px; border-bottom: 2px solid var(--stufe); }
+.verlauf button { flex: 1; max-width: 64px; min-width: 0; height: 100%; padding: 0; display: flex; align-items: flex-end; }
+.verlauf i { width: 100%; min-height: 2px; background: var(--nein); transform: skewX(-9deg); transform-origin: bottom; }
+.verlauf [aria-pressed="true"] i { background: var(--akzent); }
+.verlauf .leise { margin-top: 6px; }

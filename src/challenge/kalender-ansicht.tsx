@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { monate } from "./kalender"
 import type { TagArt } from "./kalender"
+import { tagText } from "./statistik"
+import type { Training } from "./statistik"
 import type { Datum, Stand } from "./tage"
 
 const TEXT: Record<TagArt, string> = {
@@ -12,7 +14,10 @@ const TEXT: Record<TagArt, string> = {
   frei: "nicht mehr in der Wertung",
 }
 
-export function Kalender({ stand, heute }: { stand: Stand; heute: Datum }) {
+const langes = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
+
+export function Kalender({ stand, heute, training }: { stand: Stand; heute: Datum; training: Training }) {
+  const [tag, setTag] = useState<Datum | null>(null)
   const alle = monate(stand, heute)
   const jetzt = alle.findIndex((m) => m.tage.some((t) => t.datum === heute))
   const [gewaehlt, setGewaehlt] = useState<number | null>(null)
@@ -40,12 +45,23 @@ export function Kalender({ stand, heute }: { stand: Stand; heute: Datum }) {
             key={t.datum}
             className={t.art}
             style={i === 0 ? { gridColumnStart: monat.leer + 1 } : undefined}
-            aria-label={`${t.tag}. ${TEXT[t.art]}`}
           >
-            <span>{t.tag}</span>
+            <button aria-label={`${t.tag}. ${TEXT[t.art]}`} aria-pressed={t.datum === tag} onClick={() => setTag(t.datum === tag ? null : t.datum)}>
+              {t.tag}
+            </button>
           </li>
         ))}
       </ol>
+      <p className="tag-info" aria-live="polite">
+        {tag && monat.tage.some((t) => t.datum === tag) ? (
+          <>
+            <strong>{langes.format(new Date(`${tag}T00:00:00Z`))}</strong>
+            {tagText(stand, tag, heute, training)}
+          </>
+        ) : (
+          "Tippe auf einen Tag, um mehr zu sehen."
+        )}
+      </p>
       <p className="legende" aria-hidden="true">
         {(["ja", "teil", "nein"] as const).map((a) => (
           <span key={a}>

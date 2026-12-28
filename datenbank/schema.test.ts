@@ -426,3 +426,15 @@ it("rangliste zählt heute, diese Woche ab Montag, diesen Monat und den besten S
   const d = await dazu("Dora")
   expect((await app<{ name: string }[]>("rangliste", d)).find((x) => x.name === "Dora")).toMatchObject({ tag: 0, woche: 0, monat: 0, satz: 0 })
 })
+
+it("training liefert nur die eigenen Sätze, je Tag zusammengezählt", async () => {
+  const c = await dazu("Bert")
+  const d = await dazu("Dora")
+  await heute("2027-02-03")
+  await abgleich(c)
+  const satz = (datum: string, dauer: number) => ({ id: crypto.randomUUID(), datum, beginn: `${datum}T10:00:00Z`, dauer, anzahl: 6, art: null })
+  await app("saetze", c, JSON.stringify([satz("2027-02-02", 9), satz("2027-02-02", 11), satz("2027-02-03", 5)]))
+  expect(await app("training", c)).toEqual({ "2027-02-02": { saetze: 2, dauer: 20 }, "2027-02-03": { saetze: 1, dauer: 5 } })
+  expect(await app("training", d)).toEqual({})
+  await expect(app("training", "FALSCH")).rejects.toThrow("code_falsch")
+})

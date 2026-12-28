@@ -1,5 +1,6 @@
 import type { Best, BestZeile } from "./challenges"
 import type { Satz } from "./saetze"
+import type { Training } from "./statistik"
 import type { Stand } from "./tage"
 import type { Wettbewerb } from "./wettbewerbe"
 
@@ -97,6 +98,8 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
 export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
   return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
 }
+
+export const holeTraining = (code: string) => rufe<Training>("training", { code })
 
 export const holeWettbewerbe = (code: string) => rufe<Wettbewerb[]>("wettbewerbe", { code })
 
