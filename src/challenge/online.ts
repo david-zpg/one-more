@@ -122,8 +122,10 @@ export const starteNeu = (code: string) =>
 export const holeBestwerte = (code: string, neu: Best) => rufe<BestZeile[]>("bestwerte", { code, neu })
 
 /** Feste Zurufe statt freier Texte: So muss niemand Nachrichten prüfen. Nummer = Platz + 1. */
-export const ZURUFE = ["💪", "🔥", "👏", "🚀"]
-export type Zurufe = { bekommen: { von: string; zuruf: number }[]; gesendet: Record<string, number> }
+export const ZURUFE = ["💪", "🔥", "👏", "🚀", "⚡", "🏆", "🙌", "😅"]
+/** Kennt der Online-Speicher die neuen noch nicht, gibt es nur die ersten vier. */
+export const zurufWahl = (sorten = 4) => ZURUFE.slice(0, sorten)
+export type Zurufe = { bekommen: { von: string; zuruf: number }[]; gesendet: Record<string, number>; sorten?: number }
 export const holeZurufe = (code: string) => rufe<Zurufe>("zurufe", { code })
 export const feuereAn = (code: string, wen: string, was: number) => rufe<null>("anfeuern", { code, wen, was })
 

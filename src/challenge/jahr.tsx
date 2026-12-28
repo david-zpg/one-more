@@ -1,3 +1,4 @@
+import { LevelStand } from "./abzeichen-ansicht"
 import type { Best } from "./challenges"
 import { TAGE } from "./tage"
 import type { Lage } from "./tage"
@@ -25,6 +26,7 @@ export function Jahr({ lage: l, best, besterTag, children }: Props) {
         <path className="nein" d={pfad((i) => i < vergangen && !da?.geschafft[i])} />
         <path className="ja" d={pfad((i) => Boolean(da?.geschafft[i]))} />
       </svg>
+      <LevelStand gesamt={da?.gesamt ?? 0} />
       <dl>
         <div>
           <dt>Geschaffte Stufen</dt>

@@ -220,8 +220,8 @@ nav button { padding: 0 2px; font-size: clamp(0.85rem, 4vw, 1rem); }
 .rang li:has(.feuer) { grid-template-columns: 30px 1fr auto 48px; padding-right: 14px; }
 .feuer { font-size: 1.3rem; filter: grayscale(1); opacity: 0.6; }
 .feuer.an { filter: none; opacity: 1; }
-.zurufe { grid-column: 1 / -1; display: flex; justify-content: space-around; padding-bottom: 6px; }
-.zurufe button { min-width: 56px; font-size: 1.7rem; }
+.zurufe { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: 6px; }
+.zurufe button { padding: 0; font-size: 1.7rem; }
 
 /* Ausgeschieden */
 .rang .aus { color: var(--leise); }
@@ -307,3 +307,7 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
   .blatt { gap: 12px; padding-top: calc(16px + env(safe-area-inset-top)); }
   .skizze { max-height: 19dvh; }
 }
+
+/* Neues Abzeichen, Level oder Rekord springt kurz ins Bild. */
+.blatt .rekord { animation: plus 0.5s 0.15s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+@media (prefers-reduced-motion: reduce) { .blatt .rekord { animation: none; } }

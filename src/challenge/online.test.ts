@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, abstand, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, tagesstand, verbinde, zurufText } from "./online"
+import { abgleichen, abstand, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, tagesstand, verbinde, zurufText, zurufWahl } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -94,6 +94,11 @@ it("gruppenziel ist immer das nächste, das noch nicht erreicht ist", () => {
   expect(gruppenziel(6480)).toBe(10000)
   expect(gruppenziel(1_000_000)).toBe(2_000_000)
   expect(gruppenziel(2_300_000)).toBe(3_000_000)
+})
+
+it("zurufWahl bietet neue Zurufe erst an, wenn der Speicher sie kennt", () => {
+  expect(zurufWahl(undefined)).toEqual(["💪", "🔥", "👏", "🚀"])
+  expect(zurufWahl(8)).toHaveLength(8)
 })
 
 it("zurufText nennt höchstens drei Namen", () => {

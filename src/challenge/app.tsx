@@ -6,7 +6,7 @@ import type { Letzter } from "../zaehlen/satz"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
-import { abzeichen } from "./abzeichen"
+import { abzeichen, level } from "./abzeichen"
 import { AbzeichenListe } from "./abzeichen-ansicht"
 import { CHALLENGES, istBesser, ladeBest, verbindeBest, wertText } from "./challenges"
 import type { Art, Best, BestZeile } from "./challenges"
@@ -43,6 +43,7 @@ const KONTO = "liegestuetze-365-konto"
 const BEST = "liegestuetze-365-best"
 const SAETZE = "liegestuetze-365-saetze"
 const ANSAGE = "liegestuetze-365-ansage"
+const ZURUFE_AUS = "liegestuetze-365-zurufe"
 const KEINE_ZURUFE: Zurufe = { bekommen: [], gesendet: {} }
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
@@ -80,7 +81,7 @@ const BEISPIEL_BESTLISTE: BestZeile[] = BEISPIEL
     ]
   : []
 const BEISPIEL_ZURUFE: Zurufe = BEISPIEL
-  ? { bekommen: [{ von: "Eisenbert", zuruf: 2 }, { von: "Kniefrei", zuruf: 1 }], gesendet: { "Frau Planke": 3 } }
+  ? { bekommen: [{ von: "Eisenbert", zuruf: 2 }, { von: "Kniefrei", zuruf: 1 }], gesendet: { "Frau Planke": 3 }, sorten: 8 }
   : KEINE_ZURUFE
 
 const person = (name: string, wert: number, mehr: object = {}) => ({ name, wert, heute: 0, aus: null, wann: null, ich: name === "Du", ...mehr })
@@ -157,6 +158,7 @@ export function App() {
     art: Art | null
     /** Abzeichen, die es vor diesem Satz schon gab. */
     abzeichen: string[]
+    level: number
     vorher: number
     ziel: number | null
     /** Der ganze Satz zählt für den Tag, an dem er begann. Beim Üben null. */
@@ -170,12 +172,14 @@ export function App() {
     wert: number | null
     rekord: boolean
     abzeichen: string[]
+    level: number
     reps: number[]
     nr: number
     /** Pause vor diesem Satz in Millisekunden. */
     pause: number | null
     davor: number | null
   } | null>(null)
+  const [zurufeAus, setZurufeAus] = useState(() => ladeText(ZURUFE_AUS) === "aus")
   const letzter = useRef<Letzter | null>(null)
   const [ansage, setAnsage] = useState(() => ladeAnsage(ladeText(ANSAGE)))
   const [best, setBest] = useState<Best>(() => (BEISPIEL ? BEISPIEL_BEST : ladeBest(lies(BEST))))
@@ -353,7 +357,8 @@ export function App() {
   const l = lage(stand, heute)
   const trainingAlle = mitOffenen(training, saetze)
 
-  const alleAbzeichen = abzeichen(l, best)
+  const alleAbzeichen = abzeichen(l, best, stand)
+  const meinLevel = level(l.phase === "vorher" ? 0 : l.gesamt)
   const erreicht = alleAbzeichen.filter((a) => a.ist >= a.ziel)
 
   const starten = (art: Art | null) => {
@@ -365,6 +370,7 @@ export function App() {
       ton: erstelleTon(ansage),
       art,
       abzeichen: erreicht.map((a) => a.id),
+      level: meinLevel.nr,
       vorher: l.phase === "laeuft" ? l.heute : 0,
       ziel: l.phase === "laeuft" ? l.tag : null,
       datum: l.phase === "laeuft" || l.phase === "aus" ? heute : null,
@@ -406,7 +412,7 @@ export function App() {
           setBest(bestJetzt.current)
           const davor = letzter.current
           setErgebnis({
-            anzahl, art: satz.art, wert, rekord, abzeichen: satz.abzeichen, reps, nr: satz.nr,
+            anzahl, art: satz.art, wert, rekord, abzeichen: satz.abzeichen, level: satz.level, reps, nr: satz.nr,
             pause: satz.pause !== null && reps.length ? Date.now() - (performance.now() - reps[0]) - satz.pause : null,
             davor: satz.pause !== null && davor && !davor.art && !satz.art ? davor.anzahl : null,
           })
@@ -529,6 +535,11 @@ export function App() {
           <p>{ergebnis.wert ? challenge.name : `${challenge.name}: diesmal nicht geschafft. Gleich noch mal?`}</p>
         )}
         {ergebnis.rekord && <p className="rekord">Neuer Rekord!</p>}
+        {meinLevel.nr > ergebnis.level && (
+          <p className="rekord">
+            Level {meinLevel.nr} erreicht: {meinLevel.name}
+          </p>
+        )}
         {neue.length > 0 && (
           <p className="rekord">
             {neue.length === 1 ? "Neues Abzeichen" : "Neue Abzeichen"}: {neue.map((a) => a.name).join(", ")}
@@ -588,7 +599,7 @@ export function App() {
       {reiter === "Heute" && (
         <Heute
           lage={l}
-          zuruf={zurufText(zurufe.bekommen)}
+          zuruf={zurufeAus ? "" : zurufText(zurufe.bekommen)}
           onZaehlen={() => setAufbau({ art: null })}
           onNeu={async () => {
             if (code) {
@@ -636,6 +647,7 @@ export function App() {
           beispiel={BEISPIEL_LISTE}
           heute={BEISPIEL ? "2027-01-23" : heute}
           gesendet={zurufe.gesendet}
+          sorten={zurufe.sorten}
           onGesendet={(name, zuruf) => setZurufe((z) => ({ ...z, gesendet: { ...z.gesendet, [name]: zuruf } }))}
           onAnmelden={() => setAnmelden(true)}
           gruppen={gruppen}
@@ -689,6 +701,21 @@ export function App() {
             </button>
           )}
           <ErinnerungWahl />
+          <h2>Zurufe von anderen</h2>
+          <div className="umschalter">
+            {[false, true].map((aus) => (
+              <button
+                key={String(aus)}
+                aria-pressed={aus === zurufeAus}
+                onClick={() => {
+                  setZurufeAus(aus)
+                  schreib(ZURUFE_AUS, aus ? "aus" : null)
+                }}
+              >
+                {aus ? "Ausblenden" : "Anzeigen"}
+              </button>
+            ))}
+          </div>
           <h2>Aussehen</h2>
           <div className="umschalter">
             {FARBEN.map(([f, name]) => (

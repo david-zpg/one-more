@@ -1,3 +1,4 @@
+import { level } from "./abzeichen"
 import type { Abzeichen } from "./abzeichen"
 
 const zahl = (n: number) => n.toLocaleString("de-DE")
@@ -12,7 +13,9 @@ export function AbzeichenListe({ alle }: { alle: Abzeichen[] }) {
   })
   return (
     <section className="abzeichen">
-      <h2>Abzeichen</h2>
+      <h2>
+        Abzeichen, {alle.filter((a) => a.ist >= a.ziel).length} von {alle.length}
+      </h2>
       <ul>
         {sichtbar.map((a) => (
           <li key={a.id} className={a.ist >= a.ziel ? "ja" : undefined} style={{ "--anteil": a.ist / a.ziel } as React.CSSProperties}>
@@ -21,6 +24,23 @@ export function AbzeichenListe({ alle }: { alle: Abzeichen[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+export function LevelStand({ gesamt }: { gesamt: number }) {
+  const l = level(gesamt)
+  return (
+    <section className="ziel">
+      <p>
+        <strong>
+          Level {l.nr}, {l.name}
+        </strong>
+        {l.bis !== null && <span>noch {zahl(l.bis - gesamt)}</span>}
+      </p>
+      <div>
+        <b style={{ width: `${l.bis === null ? 100 : ((gesamt - l.von) / (l.bis - l.von)) * 100}%` }} />
+      </div>
     </section>
   )
 }

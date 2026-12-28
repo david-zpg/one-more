@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
+import { level } from "./abzeichen"
 import { nurGruppe } from "./gruppen"
 import type { MeineGruppe } from "./gruppen"
 import { GruppeNeu, GruppenSeite } from "./gruppen-seite"
 import type { TuGruppe } from "./gruppen-seite"
-import { abstand, fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, tagesstand, ZURUFE } from "./online"
+import { abstand, fehlerText, feuereAn, gesamtSumme, gruppenziel, platzieren, rufe, tagesstand, ZURUFE, zurufWahl } from "./online"
 import type { Gruppe, Konto, Wertung, Zeile } from "./online"
 import { ERSTER_TAG } from "./tage"
 import type { Datum } from "./tage"
@@ -30,6 +31,8 @@ type Props = {
   beispiel?: Zeile[]
   /** Wen ich heute schon anfeuere: Name und Nummer des Zurufs. */
   gesendet: Record<string, number>
+  /** Wie viele Zurufe es gibt. */
+  sorten?: number
   onGesendet: (name: string, zuruf: number) => void
   onAnmelden: () => void
   /** null, solange sie nicht geladen sind. */
@@ -40,7 +43,7 @@ type Props = {
   onGruppe: TuGruppe
 }
 
-export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesendet, onAnmelden, gruppen, auswahl, onAuswahl, onGruppe }: Props) {
+export function Rangliste({ konto, heute, version, beispiel, gesendet, sorten, onGesendet, onAnmelden, gruppen, auswahl, onAuswahl, onGruppe }: Props) {
   const [zeilen, setZeilen] = useState<Zeile[] | null>(beispiel ?? null)
   const [fehler, setFehler] = useState("")
   const [gruppe, setGruppe] = useState<Gruppe | null>(null)
@@ -194,6 +197,11 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesende
               {z.name}
               {z.ich && !beispiel && " (du)"}
               {nach === "serie" && heute >= ERSTER_TAG && <small>{tagesstand(z)}</small>}
+              {nach === "gesamt" && (
+                <small>
+                  Level {level(z.gesamt).nr}, {level(z.gesamt).name}
+                </small>
+              )}
             </strong>
             <strong>{(z[nach] ?? 0).toLocaleString("de")}</strong>
             {!z.ich && (
@@ -208,7 +216,7 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, onGesende
             )}
             {offenBei === z.name && (
               <div className="zurufe">
-                {ZURUFE.map((e, i) => (
+                {zurufWahl(sorten).map((e, i) => (
                   <button key={e} aria-label={`Mit ${e} anfeuern`} onClick={() => void anfeuern(z.name, i + 1)}>
                     {e}
                   </button>

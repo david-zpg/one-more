@@ -75,9 +75,12 @@ create table if not exists privat.zurufe (
   von uuid not null references privat.personen on delete cascade,
   an uuid not null references privat.personen on delete cascade,
   datum date not null,
-  zuruf integer not null check (zuruf between 1 and 4),
+  zuruf integer not null check (zuruf between 1 and 8),
   primary key (von, an)
 );
+-- Früher gab es nur vier Zurufe.
+alter table privat.zurufe drop constraint if exists zurufe_zuruf_check;
+alter table privat.zurufe add constraint zurufe_zuruf_check check (zuruf between 1 and 8);
 alter table privat.bestwerte enable row level security;
 alter table privat.zurufe enable row level security;
 alter table privat.versuche enable row level security;
@@ -544,7 +547,7 @@ declare
   h date := privat.heute();
   z uuid;
 begin
-  if was is null or was not between 1 and 4 then raise exception 'zuruf_ungueltig'; end if;
+  if was is null or was not between 1 and 8 then raise exception 'zuruf_ungueltig'; end if;
   select id into z from privat.personen where lower(name) = lower(wen) and id <> p;
   if z is null then raise exception 'name_unbekannt'; end if;
   delete from privat.zurufe where datum < h;
@@ -559,6 +562,8 @@ declare
   h date := privat.heute();
 begin
   return jsonb_build_object(
+    -- So weiß die App, welche Zurufe sie anbieten darf.
+    'sorten', 8,
     'bekommen', (select coalesce(jsonb_agg(jsonb_build_object('von', x.name, 'zuruf', z.zuruf) order by lower(x.name)), '[]'::jsonb)
       from privat.zurufe z join privat.personen x on x.id = z.von where z.an = p and z.datum = h),
     'gesendet', (select coalesce(jsonb_object_agg(x.name, z.zuruf), '{}'::jsonb)
