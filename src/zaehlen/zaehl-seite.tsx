@@ -97,7 +97,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
             </output>
             {noch !== null && <p className="noch">{noch > 0 ? `Noch ${noch}` : "Stufe geschafft!"}</p>}
             <p className="hinweis" role="status">
-              {hinweis(status, state, grund)}
+              {hinweis(status, state, snapshot.legsHidden ? "legs" : grund === "legs" ? null : grund)}
             </p>
           </>
         )}

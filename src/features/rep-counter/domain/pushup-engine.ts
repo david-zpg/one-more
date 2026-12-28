@@ -37,6 +37,8 @@ export const PUSHUP = {
   minAnkleVisibility: 0.4,
   /** In so vielen Bildern eines Liegestützes müssen Knie und Knöchel zu sehen sein. */
   minLegShare: 0.5,
+  /** So lange zurück wird geschaut, ob die Beine gerade zu sehen sind. */
+  legsMs: 1000,
   /** Die gestreckte Armhöhe ist der größte Wert der letzten Zeit. */
   referenceMs: 3000,
 }
@@ -69,6 +71,7 @@ export class PushupEngine implements Counter {
   private downAt = 0
   private handShifts: number[] = []
   private knees: number[] = []
+  private legs: { t: number; visible: boolean }[] = []
 
   reset(): void {
     this.state = "IDLE"
@@ -81,7 +84,13 @@ export class PushupEngine implements Counter {
   }
 
   snapshot(): Snapshot {
-    return { state: this.state, count: this.count, angle: this.elbow, lastRepAt: this.lastRepAt }
+    return {
+      state: this.state,
+      count: this.count,
+      angle: this.elbow,
+      lastRepAt: this.lastRepAt,
+      legsHidden: this.legsHidden(),
+    }
   }
 
   step(frame: Frame): EngineEvent[] {
@@ -100,6 +109,8 @@ export class PushupEngine implements Counter {
     this.goodFrames++
     this.height = smooth(this.height, pose.height)
     this.elbow = smooth(this.elbow, pose.elbow)
+    this.legs = this.legs.filter((l) => t - l.t <= PUSHUP.legsMs)
+    this.legs.push({ t, visible: kneeAngle(frame) !== null })
     this.advance(frame, pose, this.height, this.elbow, events)
     return events
   }
@@ -148,6 +159,14 @@ export class PushupEngine implements Counter {
       case "UP":
         return
     }
+  }
+
+  /** Erst nach einer halben Sekunde, damit einzelne Bilder keinen Hinweis auslösen. */
+  private legsHidden(): boolean {
+    if (!this.legs.length || this.legs[this.legs.length - 1].t - this.legs[0].t < PUSHUP.legsMs / 2)
+      return false
+    const visible = this.legs.filter((l) => l.visible).length
+    return visible < this.legs.length * PUSHUP.minLegShare
   }
 
   private collect(frame: Frame, pose: Pose): void {
@@ -200,6 +219,7 @@ export class PushupEngine implements Counter {
     this.elbow = null
     this.recent = []
     this.knees = []
+    this.legs = []
   }
 
   private transition(to: State, t: number, events: EngineEvent[]): void {

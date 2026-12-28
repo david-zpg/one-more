@@ -39,6 +39,15 @@ describe("PushupEngine", () => {
     expect(codes(events)).toEqual(["legs"])
   })
 
+  it("merkt schon vor dem ersten Liegestütz, dass die Beine fehlen, und auch, wenn sie wieder da sind", () => {
+    const oben = (t: number, legVisibility: number) =>
+      Array.from({ length: 30 }, (_, i) => plankFrame({ depth: 0, t: t + i * 50, legVisibility }))
+    const { e } = run(oben(0, 0.2))
+    expect(e.snapshot().legsHidden).toBe(true)
+    run(oben(1500, 1), e)
+    expect(e.snapshot().legsHidden).toBe(false)
+  })
+
   it("verzeiht, wenn die Beine nur kurz verdeckt sind, aber nicht die meiste Zeit", () => {
     const verdeckt = (von: number, bis: number) =>
       rep().map((f, i) =>
@@ -126,6 +135,6 @@ describe("PushupEngine", () => {
   it("reset beginnt wieder bei null", () => {
     const { e } = run(rep())
     e.reset()
-    expect(e.snapshot()).toEqual({ state: "IDLE", count: 0, angle: null, lastRepAt: null })
+    expect(e.snapshot()).toEqual({ state: "IDLE", count: 0, angle: null, lastRepAt: null, legsHidden: false })
   })
 })

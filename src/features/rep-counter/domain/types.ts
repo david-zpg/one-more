@@ -39,6 +39,8 @@ export type Snapshot = {
   count: number
   angle: number | null
   lastRepAt: number | null
+  /** Die Beine sind gerade kaum zu sehen, so würde nichts zählen. */
+  legsHidden?: boolean
 }
 
 /** Zähler, den die Sitzung Bild für Bild füttert. */
