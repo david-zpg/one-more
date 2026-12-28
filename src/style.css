@@ -50,11 +50,11 @@ button:focus-visible { outline: 3px solid var(--fokus); outline-offset: 3px; }
 /* Rahmen mit Navigation */
 .app { height: 100dvh; max-width: 34rem; margin: auto; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .kopf { display: flex; align-items: center; gap: 10px; }
-.app > .kopf { padding: calc(20px + env(safe-area-inset-top)) var(--rand) 0; }
+.app > .kopf { padding: calc(20px + env(safe-area-inset-top)) var(--rand) 12px; }
 .zeichen { height: 30px; }
 .wort { height: 15px; }
 .plus { fill: var(--gruen); }
-.app > main { min-height: 0; overflow: hidden auto; padding: 20px var(--rand); }
+.app > main { min-height: 0; overflow: hidden auto; padding: 8px var(--rand) 20px; }
 nav { display: flex; background: var(--flaeche); padding-bottom: env(safe-area-inset-bottom); }
 nav button { flex: 1; min-height: 64px; color: var(--leise); font-size: 1rem; border-top: 4px solid transparent; }
 nav [aria-current] { color: var(--text); border-color: var(--gruen); font-weight: 800; }
@@ -81,7 +81,7 @@ nav button:focus-visible { outline-offset: -4px; }
 .keil .ja { fill: var(--ja); }
 dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 2px solid var(--stufe); }
 dd { font-weight: 800; }
-.umschalter { display: flex; border-bottom: 2px solid var(--stufe); }
+.umschalter { display: flex; gap: 10px; border-bottom: 2px solid var(--stufe); }
 .umschalter button { flex: 1; padding: 0; text-align: left; }
 .umschalter [aria-pressed="true"] { font-weight: 800; box-shadow: 0 4px var(--gruen); }
 .rang { list-style: none; display: grid; gap: 8px; }
@@ -175,3 +175,9 @@ button:disabled { opacity: 0.55; }
 @keyframes rein { from { opacity: 0; transform: translateX(-24px); } }
 @keyframes plus { from { opacity: 0; transform: scale(0) rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { .feier .zeichen, .feier .plus { animation: none; } }
+
+.erinnerung { display: grid; gap: 10px; }
+.erinnerung label { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.erinnerung select { min-height: 50px; padding: 0 12px; border: 2px solid var(--leise); border-radius: 10px; background: var(--flaeche); color: inherit; font: inherit; font-weight: 800; }
+.erinnerung a { min-height: 54px; display: grid; place-items: center; border-radius: 10px; background: var(--knopf); color: var(--knopftext); font-weight: 900; font-style: italic; text-decoration: none; }
+.erinnerung :is(a, select):focus-visible { outline: 3px solid var(--fokus); outline-offset: 3px; }

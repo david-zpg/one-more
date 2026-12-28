@@ -4,6 +4,7 @@ import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
+import { ErinnerungWahl } from "./erinnerung-wahl"
 import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
 import { Feier } from "./feier"
 import { Heute } from "./heute"
@@ -294,6 +295,7 @@ export function App() {
               Anmelden und online speichern
             </button>
           )}
+          <ErinnerungWahl />
           <h2>Aussehen</h2>
           <div className="umschalter">
             {FARBEN.map(([f, name]) => (
