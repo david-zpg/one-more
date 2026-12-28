@@ -1,4 +1,4 @@
-# Liegestütze 365
+# One More
 
 Testfassung einer Web-App, die Liegestütze mit der Handykamera zählt. Das Kamerabild wird nur auf dem Gerät ausgewertet und nicht verschickt.
 

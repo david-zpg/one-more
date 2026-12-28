@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, fehlerText, gruppeAusAdresse, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -84,4 +84,13 @@ it("platzieren sortiert, teilt Plätze bei Gleichstand und trennt die Gruppen", 
   expect(platzieren(alle, "januar", "serie").map((x) => [x.platz, x.name])).toEqual([[1, "Bert"], [1, "Cleo"], [3, "Anna"]])
   expect(platzieren(alle, "januar", "gesamt").map((x) => x.name)).toEqual(["Cleo", "Bert", "Anna"])
   expect(platzieren(alle, "spaeter", "serie")).toHaveLength(1)
+})
+
+it("gruppenziel ist immer das nächste, das noch nicht erreicht ist", () => {
+  expect(gruppenziel(0)).toBe(1000)
+  expect(gruppenziel(999)).toBe(1000)
+  expect(gruppenziel(1000)).toBe(2500)
+  expect(gruppenziel(6480)).toBe(10000)
+  expect(gruppenziel(1_000_000)).toBe(2_000_000)
+  expect(gruppenziel(2_300_000)).toBe(3_000_000)
 })

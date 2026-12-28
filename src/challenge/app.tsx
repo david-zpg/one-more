@@ -4,13 +4,16 @@ import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
+import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
+import { Feier } from "./feier"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
+import { Kopf } from "./logo"
 import { abgleichen, gruppeAusAdresse, istWeg, ladeKonto, verbinde } from "./online"
 import type { Konto, Zeile } from "./online"
 import { Rangliste } from "./rangliste"
-import { beispiel, datumBerlin, lade, lage, LEER, plusEins } from "./tage"
+import { beispiel, datumBerlin, lade, lage, LEER, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
 
 const SPEICHER = "liegestuetze-365"
@@ -18,8 +21,9 @@ const KONTO = "liegestuetze-365-konto"
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
 
-/** Nur im Testserver: ?beispiel zeigt Tag 23, ohne etwas zu speichern. */
-const BEISPIEL = import.meta.env.DEV && new URLSearchParams(location.search).has("beispiel")
+/** Nur im Testserver: ?beispiel zeigt Tag 23, ohne etwas zu speichern; ?beispiel=feier die Feier. */
+const FRAGE = new URLSearchParams(location.search).get("beispiel")
+const BEISPIEL = import.meta.env.DEV && FRAGE !== null
 /** Testwerkzeug; fehlt in der fertigen App. */
 const Aufnahme = import.meta.env.DEV ? lazy(() => import("../zaehlen/aufnahme")) : null
 
@@ -73,6 +77,8 @@ export function App() {
     datum: Datum | null
   } | null>(null)
   const [ergebnis, setErgebnis] = useState<number | null>(null)
+  const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
+  const [farbe, setFarbe] = useState(gemerkteFarbe)
   const frames = useRef<Frame[]>([])
 
   const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
@@ -167,6 +173,7 @@ export function App() {
             setAufbau(true)
             return
           }
+          if (stufeGeschafft(satz.vorher, anzahl, satz.ziel)) setFeier(satz.ziel)
           setErgebnis(anzahl)
           void abgleich()
         }}
@@ -209,6 +216,17 @@ export function App() {
       </main>
     )
 
+  if (feier !== null)
+    return (
+      <Feier stufe={feier} serie={l.phase === "vorher" ? 0 : l.serie}>
+        <div className="unten">
+          <button className="haupt" onClick={() => setFeier(null)}>
+            Weiter
+          </button>
+        </div>
+      </Feier>
+    )
+
   if (ergebnis !== null)
     return (
       <main className="blatt">
@@ -239,6 +257,7 @@ export function App() {
 
   return (
     <div className="app">
+      <Kopf />
       {reiter === "Heute" && <Heute lage={l} onZaehlen={() => setAufbau(true)} />}
       {reiter === "Rangliste" && (
         <Rangliste
@@ -275,6 +294,21 @@ export function App() {
               Anmelden und online speichern
             </button>
           )}
+          <h2>Aussehen</h2>
+          <div className="umschalter">
+            {FARBEN.map(([f, name]) => (
+              <button
+                key={f}
+                aria-pressed={f === farbe}
+                onClick={() => {
+                  waehleFarbe(f)
+                  setFarbe(f)
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
         </Jahr>
       )}
       <nav>

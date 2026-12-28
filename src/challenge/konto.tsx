@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Kopf } from "./logo"
 import { fehlerText, istWeg, neuerCode, rufe } from "./online"
 import type { Konto } from "./online"
 
@@ -59,6 +60,7 @@ export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps
 
   return (
     <main className="blatt">
+      <Kopf />
       <h1>{mitCode ? "Mach da weiter, wo du warst" : "Jeden Tag ein Liegestütz mehr"}</h1>
       <p>
         {mitCode
@@ -137,6 +139,7 @@ function Code({ code }: { code: string }) {
 export function NeuerCode({ konto, onWeiter }: { konto: Konto; onWeiter: () => void }) {
   return (
     <main className="blatt">
+      <Kopf />
       <h1>Du bist dabei, {konto.name}</h1>
       <p>
         Das ist dein persönlicher Code. Speichere ihn, zum Beispiel als Bildschirmfoto. Nur damit

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { beispiel, datumBerlin, LEER, lade, lage, plusEins, tagesListe } from "./tage"
+import { beispiel, datumBerlin, LEER, lade, lage, plusEins, tagesListe, stufeGeschafft } from "./tage"
 
 const mit = (start: string, ...zahlen: number[]) => ({
   start,
@@ -69,4 +69,12 @@ describe("lade", () => {
 it("beispiel zeigt Tag 23 mit 14 geschafften", () => {
   const b = beispiel("2026-12-28")
   expect(lage(b, "2026-12-28")).toMatchObject({ phase: "laeuft", tag: 23, heute: 14, noch: 9, serie: 22, gesamt: 267 })
+})
+
+it("stufeGeschafft gilt nur für den Satz, der das Tagesziel erreicht", () => {
+  expect(stufeGeschafft(14, 9, 23)).toBe(true)
+  expect(stufeGeschafft(14, 12, 23)).toBe(true)
+  expect(stufeGeschafft(14, 8, 23)).toBe(false)
+  expect(stufeGeschafft(23, 5, 23)).toBe(false)
+  expect(stufeGeschafft(0, 5, null)).toBe(false)
 })

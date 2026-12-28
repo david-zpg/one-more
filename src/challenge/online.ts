@@ -50,6 +50,11 @@ const FEHLER: Record<string, string> = {
 export const fehlerText = (e: unknown) =>
   FEHLER[e instanceof Error ? e.message : ""] ?? "Das hat nicht geklappt. Versuch es gleich noch mal."
 
+const ZIELE = [1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000]
+/** Gemeinsames Ziel aller: Ist eins erreicht, kommt das nächste. */
+export const gruppenziel = (summe: number) =>
+  ZIELE.find((z) => z > summe) ?? (Math.floor(summe / 1_000_000) + 1) * 1_000_000
+
 /** Das Konto gibt es nicht mehr, zum Beispiel auf einem anderen Handy gelöscht. */
 export const istWeg = (e: unknown) => e instanceof Error && e.message === "code_falsch"
 

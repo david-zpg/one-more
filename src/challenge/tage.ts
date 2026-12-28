@@ -94,3 +94,7 @@ export function beispiel(heute: Datum): Stand {
   const start = alsDatum(alsTag(heute) - 22)
   return { start, tage: Object.fromEntries(tagesListe(start, 23).map((d, i) => [d, i === 22 ? 14 : i + 1])) }
 }
+
+/** Hat genau dieser Satz das Tagesziel erreicht? */
+export const stufeGeschafft = (vorher: number, anzahl: number, ziel: number | null) =>
+  ziel !== null && vorher < ziel && vorher + anzahl >= ziel

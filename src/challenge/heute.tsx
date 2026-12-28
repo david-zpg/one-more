@@ -54,8 +54,11 @@ function Treppe({ lage: l }: { lage: Lage }) {
           return (
             <i key={i} className="jetzt" style={stil}>
               <span>{tag}</span>
+              {/* Die Zahl steht doppelt da, damit sie auf beiden Flächen lesbar ist. */}
               {l.phase !== "vorher" && (
-                <b style={{ height: `${Math.min(1, l.heute / l.tag) * 100}%` }} />
+                <b style={{ height: `${Math.min(1, l.heute / l.tag) * 100}%` }}>
+                  <span>{tag}</span>
+                </b>
               )}
             </i>
           )

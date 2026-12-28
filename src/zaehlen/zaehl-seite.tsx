@@ -81,7 +81,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
       </div>
       <div className="stand">
         {ziel !== null && (
-          <div className="fuellung" style={{ height: `${Math.min(1, summe / ziel) * 100}%` }} />
+          <div className="fuellung" style={{ "--anteil": Math.min(1, summe / ziel) } as React.CSSProperties} />
         )}
         {status === "error" ? (
           <p role="alert">{kameraFehler(error)}</p>

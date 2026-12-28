@@ -16,8 +16,8 @@ const CONNECTIONS: [number, number][] = [
   [26, 28],
 ]
 const MIN_DRAW_VISIBILITY = 0.5
-const BONE = "rgb(16 185 129 / 0.9)"
-const JOINT = "rgb(245 158 11 / 0.95)"
+const BONE = "#b0ff12"
+const JOINT = "#fff"
 const JOINT_RADIUS = 6
 
 export type SkeletonOverlayProps = {
