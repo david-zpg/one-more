@@ -4,7 +4,7 @@ import basicSsl from "@vitejs/plugin-basic-ssl"
 import { aufnahmePlugin } from "./vite-aufnahme"
 
 export default defineConfig(({ mode }) => ({
-  base: "/liegestuetze/",
+  base: "/one-more/",
   // Modus „handy“: https im eigenen WLAN, sonst gibt das Handy die Kamera nicht frei.
   plugins: [react(), aufnahmePlugin(), mode === "handy" && basicSsl()],
 }))
