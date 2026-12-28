@@ -16,4 +16,18 @@ Die Grenzwerte (`PUSHUP` in `pushup-engine.ts`) sind an diesen Aufnahmen eingest
 
 Es zählt auch, wenn die Beine nicht zu sehen sind (gelockert am 28.12.2026). Knie-Liegestütze erkennt die App deshalb nur, wenn die Beine im Bild sind.
 
-Offen: andere Personen, Android, Querformat, wenig Licht, zweite Person im Bild.
+## Langsame Handys (29.12.2026)
+
+Eine Android-Aufnahme (etwa 9 Bilder pro Sekunde, Erkennung fällt unten oft kurz aus) ergab 0 von 10. Der Zähler glättet seitdem nach Zeit statt nach Bildern, übersteht Ausfälle bis 1,2 Sekunden und verlangt bei tiefen Liegestützen von vorne weniger Ellenbogenbeugung.
+
+| Aufnahme | echt | vorher | jetzt |
+|---|---|---|---|
+| Android | 10 | 0 | 6 |
+| iPhone, zweite Person | 12 | 10 | 12 |
+| dieselbe, auf 9 Bilder/s gebremst (Mittel) | 12 | 0,2 | 11 |
+| schräg von vorne, schnell, auf 9 Bilder/s gebremst (Mittel) | 5 | 1,6 | 5 |
+| auf Knien und Arme beugen im Stehen, alle Varianten | 0 | 0 | 0 |
+
+Gebremst heißt nachgerechnet aus gespeicherten Körperpunkten. Ein Test auf einem echten Android-Handy mit der neuen Fassung fehlt noch.
+
+Offen: Android, Querformat, wenig Licht, zweite Person im Bild.

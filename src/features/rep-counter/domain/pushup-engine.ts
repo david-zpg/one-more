@@ -21,6 +21,9 @@ export const PUSHUP = {
   downRatio: 0.62,
   /** … und Ellenbogen mindestens so weit gebeugt. */
   downElbow: 115,
+  /** Oder so tief, dass der Ellenbogen kaum gebeugt aussehen muss: Von vorne wirken die Arme fast gestreckt. */
+  deepRatio: 0.6,
+  deepElbow: 150,
   /** Oben: Schulter wieder auf diesem Anteil der gestreckten Armhöhe … */
   upRatio: 0.78,
   /** … oder deutlich über dem tiefsten Punkt. Hilft, wenn jemand vorher näher an der Kamera war. */
@@ -39,11 +42,14 @@ export const PUSHUP = {
   minLegShare: 0.5,
   /** Die gestreckte Armhöhe ist der größte Wert der letzten Zeit. */
   referenceMs: 3000,
+  /** Glättung nach Zeit, damit Handys mit wenigen Bildern pro Sekunde den tiefsten Punkt nicht verpassen. */
+  smoothMs: 60,
+  /** So lange darf die Erkennung ausfallen, ohne dass der Liegestütz verworfen wird. Passiert oft ganz unten. */
+  maxGapMs: 1200,
 }
 
 const LOST_AFTER_FRAMES = 3
 const RECOVER_AFTER_FRAMES = 3
-const EMA_ALPHA = 0.5
 const SIDES = [0, 1] as const
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
@@ -57,6 +63,7 @@ export class PushupEngine implements Counter {
   private state: State = "IDLE"
   private count = 0
   private lastRepAt: number | null = null
+  private lastGoodAt = 0
   private badFrames = 0
   private goodFrames = 0
   private lostReason: Rejection | null = null
@@ -98,8 +105,10 @@ export class PushupEngine implements Counter {
     }
     this.badFrames = 0
     this.goodFrames++
-    this.height = smooth(this.height, pose.height)
-    this.elbow = smooth(this.elbow, pose.elbow)
+    const alpha = 1 - Math.exp((this.lastGoodAt - t) / PUSHUP.smoothMs)
+    this.lastGoodAt = t
+    this.height = smooth(this.height, pose.height, alpha)
+    this.elbow = smooth(this.elbow, pose.elbow, alpha)
     this.advance(frame, pose, this.height, this.elbow, events)
     return events
   }
@@ -124,7 +133,9 @@ export class PushupEngine implements Counter {
         this.recent = this.recent.filter((r) => t - r.t <= PUSHUP.referenceMs)
         this.recent.push({ t, height })
         this.reference = Math.max(...this.recent.map((r) => r.height))
-        if (height > this.reference * PUSHUP.downRatio || elbow > PUSHUP.downElbow) return
+        const bent = height <= this.reference * PUSHUP.downRatio && elbow <= PUSHUP.downElbow
+        const deep = height <= this.reference * PUSHUP.deepRatio && elbow <= PUSHUP.deepElbow
+        if (!bent && !deep) return
         this.downAt = t
         this.lowest = height
         this.hand = { x: pose.handX, y: pose.handY }
@@ -180,6 +191,8 @@ export class PushupEngine implements Counter {
   }
 
   private onRejected(reason: Rejection, t: number, events: EngineEvent[]): void {
+    const active = this.state === "READY" || this.state === "DOWN"
+    if (active && reason === "low_visibility" && t - this.lastGoodAt < PUSHUP.maxGapMs) return
     this.badFrames++
     this.goodFrames = 0
     if (this.state === "LOST") {
@@ -211,8 +224,8 @@ export class PushupEngine implements Counter {
   }
 }
 
-const smooth = (old: number | null, next: number) =>
-  old === null ? next : EMA_ALPHA * next + (1 - EMA_ALPHA) * old
+const smooth = (old: number | null, next: number, alpha: number) =>
+  old === null ? next : alpha * next + (1 - alpha) * old
 
 function measure({ landmarks: l }: Frame): Pose | Rejection {
   if (l.length < POSE_LANDMARK_COUNT) return "low_visibility"
