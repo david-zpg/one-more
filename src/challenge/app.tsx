@@ -8,6 +8,8 @@ import { abzeichen } from "./abzeichen"
 import { AbzeichenListe } from "./abzeichen-ansicht"
 import { CHALLENGES, istBesser, ladeBest, verbindeBest, wertText } from "./challenges"
 import type { Art, Best, BestZeile } from "./challenges"
+import { bildInhalt } from "./bild"
+import { BildTeilen } from "./bild-ansicht"
 import { Challenges } from "./challenges-seite"
 import { ErinnerungWahl } from "./erinnerung-wahl"
 import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
@@ -150,6 +152,7 @@ export function App() {
   const [wettFehler, setWettFehler] = useState(false)
   const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
   const [farbe, setFarbe] = useState(gemerkteFarbe)
+  const [bildOffen, setBildOffen] = useState(false)
   const frames = useRef<Frame[]>([])
 
   const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
@@ -357,6 +360,9 @@ export function App() {
       </main>
     )
 
+  const inhalt = bildInhalt(l)
+  if (bildOffen && inhalt) return <BildTeilen inhalt={inhalt} onZurueck={() => setBildOffen(false)} />
+
   if (feier !== null)
     return (
       <Feier stufe={feier} serie={l.phase === "vorher" ? 0 : l.serie}>
@@ -364,6 +370,11 @@ export function App() {
           <button className="haupt" onClick={() => setFeier(null)}>
             Weiter
           </button>
+          {inhalt && (
+            <button className="neben" onClick={() => setBildOffen(true)}>
+              Bild teilen
+            </button>
+          )}
         </div>
       </Feier>
     )
@@ -487,6 +498,11 @@ export function App() {
       )}
       {reiter === "Mein Jahr" && (
         <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
+          {inhalt && (
+            <button className="neben links" onClick={() => setBildOffen(true)}>
+              Bild teilen
+            </button>
+          )}
           <Kalender stand={stand} heute={heute} training={trainingAlle} />
           <Statistik stand={stand} heute={heute} training={trainingAlle} />
           <AbzeichenListe alle={alleAbzeichen} />
