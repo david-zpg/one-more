@@ -1,6 +1,6 @@
 -- Liegestütze 365: Online-Speicher. Im SQL Editor von Supabase einmal ausführen.
 -- Die Tabellen liegen im Bereich „privat“, den die App nicht direkt erreicht.
--- Sie darf nur die vier Funktionen unten aufrufen.
+-- Sie darf nur die freigegebenen Funktionen unten aufrufen.
 
 create schema if not exists privat;
 revoke all on schema privat from public;
@@ -20,6 +20,21 @@ create table if not exists privat.tage (
   anzahl integer not null check (anzahl between 1 and 5000),
   primary key (person, datum)
 );
+create table if not exists privat.bestwerte (
+  person uuid not null references privat.personen on delete cascade,
+  art text not null,
+  wert integer not null,
+  primary key (person, art)
+);
+create table if not exists privat.zurufe (
+  von uuid not null references privat.personen on delete cascade,
+  an uuid not null references privat.personen on delete cascade,
+  datum date not null,
+  zuruf integer not null check (zuruf between 1 and 4),
+  primary key (von, an)
+);
+alter table privat.bestwerte enable row level security;
+alter table privat.zurufe enable row level security;
 alter table privat.einstellungen enable row level security;
 alter table privat.personen enable row level security;
 alter table privat.tage enable row level security;
@@ -124,6 +139,63 @@ begin
     from privat.personen x left join serien s on s.person = x.id);
 end $$;
 
+-- Nimmt die eigenen Bestwerte an und gibt die der Gruppe zurück. Zeiten in Zehntelsekunden.
+create or replace function public.bestwerte(code text, neu jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  k text; w jsonb; n int;
+begin
+  for k, w in select * from jsonb_each(case when jsonb_typeof(neu) = 'object' then neu else '{}'::jsonb end) limit 20 loop
+    if w::text !~ '^[1-9]\d{0,4}$' then continue; end if;
+    n := w::text::int;
+    if not coalesce(case k
+      when 'minute' then n <= 150
+      when 'pausenlos' then n <= 5000
+      when 'satz' then n <= 5000
+      when 'zeit50' then n between 200 and 36000
+      when 'zeit100' then n between 400 and 36000
+    end, false) then continue; end if;
+    insert into privat.bestwerte as b values (p, k, n)
+      on conflict (person, art) do update
+      set wert = case when k in ('zeit50', 'zeit100') then least(b.wert, excluded.wert) else greatest(b.wert, excluded.wert) end;
+  end loop;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('art', b.art, 'name', x.name, 'wert', b.wert, 'ich', x.id = p)
+      order by b.art, lower(x.name)), '[]'::jsonb)
+    from privat.bestwerte b join privat.personen x on x.id = b.person
+    where b.art <> 'satz' or x.id = p);
+end $$;
+
+-- Ein Zuruf je Person und Tag. Alte werden dabei aufgeräumt.
+create or replace function public.anfeuern(code text, wen text, was integer) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  h date := privat.heute();
+  z uuid;
+begin
+  if was is null or was not between 1 and 4 then raise exception 'zuruf_ungueltig'; end if;
+  select id into z from privat.personen where lower(name) = lower(wen) and id <> p;
+  if z is null then raise exception 'name_unbekannt'; end if;
+  delete from privat.zurufe where datum < h;
+  insert into privat.zurufe values (p, z, h, was)
+    on conflict (von, an) do update set zuruf = excluded.zuruf, datum = excluded.datum;
+end $$;
+
+create or replace function public.zurufe(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  h date := privat.heute();
+begin
+  return jsonb_build_object(
+    'bekommen', (select coalesce(jsonb_agg(jsonb_build_object('von', x.name, 'zuruf', z.zuruf) order by lower(x.name)), '[]'::jsonb)
+      from privat.zurufe z join privat.personen x on x.id = z.von where z.an = p and z.datum = h),
+    'gesendet', (select coalesce(jsonb_object_agg(x.name, z.zuruf), '{}'::jsonb)
+      from privat.zurufe z join privat.personen x on x.id = z.an where z.von = p and z.datum = h));
+end $$;
+
 create or replace function public.loeschen(code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -132,5 +204,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text) to anon;

@@ -143,7 +143,7 @@ it("loeschen entfernt Person und Tage, der Name wird frei", async () => {
   await dazu("Bert")
 })
 
-it("die App kommt nur über die vier Funktionen an die Daten", async () => {
+it("die App kommt nur über die freigegebenen Funktionen an die Daten", async () => {
   await dazu("Bert")
   await db.exec("set role anon")
   await expect(db.query("select * from privat.personen")).rejects.toThrow("permission denied")
@@ -160,4 +160,63 @@ it("lässt sich ein zweites Mal ausführen, ohne Daten zu verlieren", async () =
   await dazu("Cleo")
   await heute("2027-01-03")
   expect((await abgleich(c)).name).toBe("Bert")
+})
+
+describe("bestwerte", () => {
+  type Best = { art: string; name: string; wert: number; ich: boolean }
+  const best = (code: string, neu: object = {}) => app<Best[]>("bestwerte", code, JSON.stringify(neu))
+  it("behält das bessere Ergebnis: mehr Liegestütze oder weniger Zeit", async () => {
+    const c = await dazu("Bert")
+    await best(c, { minute: 30, zeit50: 900 })
+    const e = await best(c, { minute: 25, zeit50: 850 })
+    expect(e).toContainEqual({ art: "minute", name: "Bert", wert: 30, ich: true })
+    expect(e).toContainEqual({ art: "zeit50", name: "Bert", wert: 850, ich: true })
+  })
+  it("zeigt die Ergebnisse der anderen, aber nicht ihren besten Satz", async () => {
+    const a = await dazu("Anna")
+    const b = await dazu("Bert")
+    await best(a, { minute: 40, satz: 22 })
+    expect(await best(b)).toEqual([{ art: "minute", name: "Anna", wert: 40, ich: false }])
+    expect(await best(a)).toHaveLength(2)
+  })
+  it("ignoriert unmögliche Angaben", async () => {
+    const c = await dazu("Bert")
+    expect(await best(c, { minute: 500, zeit50: 10, zeit100: -5, pausenlos: "viele", quatsch: 3, satz: 1.5 })).toEqual([])
+    expect(await app("bestwerte", c, "[1,2]")).toEqual([])
+    await expect(best("x")).rejects.toThrow("code_falsch")
+  })
+})
+
+describe("anfeuern", () => {
+  type Zurufe = { bekommen: { von: string; zuruf: number }[]; gesendet: Record<string, number> }
+  const zurufe = (code: string) => app<Zurufe>("zurufe", code)
+  it("kommt an, gilt einen Tag und lässt sich ändern", async () => {
+    const a = await dazu("Anna")
+    const b = await dazu("Bert")
+    await app("anfeuern", a, "Bert", 1)
+    await app("anfeuern", a, "bert", 2)
+    expect(await zurufe(b)).toEqual({ bekommen: [{ von: "Anna", zuruf: 2 }], gesendet: {} })
+    expect(await zurufe(a)).toEqual({ bekommen: [], gesendet: { Bert: 2 } })
+    await heute("2027-01-04")
+    expect(await zurufe(b)).toEqual({ bekommen: [], gesendet: {} })
+    await app("anfeuern", b, "Anna", 3)
+    expect((await db.query("select * from privat.zurufe")).rows).toHaveLength(1)
+  })
+  it("lehnt Unbekannte, sich selbst und andere Zurufe ab", async () => {
+    const a = await dazu("Anna")
+    await dazu("Bert")
+    await expect(app("anfeuern", a, "Niemand", 1)).rejects.toThrow("name_unbekannt")
+    await expect(app("anfeuern", a, "Anna", 1)).rejects.toThrow("name_unbekannt")
+    await expect(app("anfeuern", a, "Bert", 9)).rejects.toThrow("zuruf_ungueltig")
+    await expect(app("anfeuern", "x", "Bert", 1)).rejects.toThrow("code_falsch")
+  })
+  it("verschwindet mit dem Konto", async () => {
+    const a = await dazu("Anna")
+    const b = await dazu("Bert")
+    await app("anfeuern", a, "Bert", 1)
+    await app("bestwerte", a, '{"minute":20}')
+    await app("loeschen", a)
+    expect((await zurufe(b)).bekommen).toEqual([])
+    expect((await db.query("select * from privat.bestwerte")).rows).toEqual([])
+  })
 })

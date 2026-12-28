@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { lauf, wertText } from "../challenge/challenges"
+import type { Art, Lauf } from "../challenge/challenges"
 import type { Frame } from "../features/rep-counter/domain/types"
 import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
@@ -9,6 +11,13 @@ import type { Ton } from "./ton"
 /** Schultern, Ellenbogen, Handgelenke. */
 const ARME = [11, 12, 13, 14, 15, 16]
 
+function uhrText(art: Art, l: Lauf, seit: number | null) {
+  if (seit === null) return "Zeit läuft ab dem ersten Liegestütz"
+  if (art === "minute") return `Noch ${Math.max(0, Math.ceil(60 - seit / 1000))} Sekunden`
+  if (art === "pausenlos") return l.fertig ? "Schluss" : "Nicht aufhören"
+  return wertText(art, Math.floor(seit / 100))
+}
+
 type ZaehlenProps = {
   ton: Ton
   onFrame?: (frame: Frame) => void
@@ -18,11 +27,13 @@ type ZaehlenProps = {
   vorher: number
   /** Tagesziel; null beim Üben vor dem Start. */
   ziel: number | null
-  /** null, wenn die Kamera gar nicht erst startete. */
-  onFertig: (anzahl: number | null) => void
+  /** Gesetzt, wenn der Satz eine Challenge ist. */
+  art: Art | null
+  /** anzahl ist null, wenn die Kamera gar nicht erst startete; wert ist das Ergebnis der Challenge. */
+  onFertig: (anzahl: number | null, wert: number | null) => void
 }
 
-export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: ZaehlenProps) {
+export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, onFertig }: ZaehlenProps) {
   const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
     enabled: true,
     onFrame,
@@ -46,11 +57,35 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
     }
   }, [videoRef])
 
+  const reps = useRef<number[]>([])
   const gezaehlt = useRef(0)
   useEffect(() => {
     if (count > gezaehlt.current) ton.rep()
-    for (; gezaehlt.current < count; gezaehlt.current++) onRep()
+    for (; gezaehlt.current < count; gezaehlt.current++) {
+      reps.current.push(performance.now())
+      onRep()
+    }
   }, [count, ton, onRep])
+
+  // Challenge: Uhr weiterstellen und am Ende von selbst aufhören.
+  const [jetzt, setJetzt] = useState(0)
+  const start = reps.current[0] ?? null
+  const stand = art && lauf(art, start, reps.current, Math.max(jetzt, start ?? 0))
+  const fertigJetzt = useRef(onFertig)
+  fertigJetzt.current = onFertig
+  useEffect(() => {
+    if (!art) return
+    const uhr = setInterval(() => {
+      const t = performance.now()
+      setJetzt(t)
+      const l = lauf(art, reps.current[0] ?? null, reps.current, t)
+      if (!l.fertig) return
+      clearInterval(uhr)
+      ton.ende()
+      fertigJetzt.current(gezaehlt.current, l.wert)
+    }, 100)
+    return () => clearInterval(uhr)
+  }, [art, ton])
 
   useEffect(() => {
     const wach = haltWach()
@@ -62,8 +97,16 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
   }, [videoRef])
 
   const video = videoRef.current
-  const summe = vorher + count
-  const noch = ziel === null ? null : Math.max(0, ziel - summe)
+  // In einer Challenge zählt nur dieser Satz, sonst der ganze Tag.
+  const summe = art ? count : vorher + count
+  const noch = ziel === null || art ? null : Math.max(0, ziel - summe)
+  const anteil = stand
+    ? art === "pausenlos" && start !== null
+      ? 1 - stand.anteil
+      : stand.anteil
+    : ziel === null
+      ? null
+      : Math.min(1, summe / ziel)
   return (
     <main className="zaehlen">
       <div className="buehne">
@@ -80,8 +123,8 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
         </div>
       </div>
       <div className="stand">
-        {ziel !== null && (
-          <div className="fuellung" style={{ "--anteil": Math.min(1, summe / ziel) } as React.CSSProperties} />
+        {anteil !== null && (
+          <div className="fuellung" style={{ "--anteil": anteil } as React.CSSProperties} />
         )}
         {status === "error" ? (
           <p role="alert">{kameraFehler(error)}</p>
@@ -91,17 +134,20 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
               key={count}
               className="zahl"
               style={{ "--stellen": String(summe).length } as React.CSSProperties}
-              aria-label={ziel === null ? "Gezählte Liegestütze" : "Heute geschaffte Liegestütze"}
+              aria-label={ziel === null || art ? "Gezählte Liegestütze" : "Heute geschaffte Liegestütze"}
             >
               {summe}
             </output>
             {noch !== null && <p className="noch">{noch > 0 ? `Noch ${noch}` : "Stufe geschafft!"}</p>}
+            {art && stand && (
+              <p className="noch">{uhrText(art, stand, start === null ? null : Math.max(0, jetzt - start))}</p>
+            )}
             <p className="hinweis" role="status">
               {hinweis(status, state, grund)}
             </p>
           </>
         )}
-        <button onClick={() => onFertig(status === "error" ? null : count)}>{status === "error" ? "Zurück" : "Fertig"}</button>
+        <button onClick={() => onFertig(status === "error" ? null : count, stand?.wert ?? null)}>{status === "error" ? "Zurück" : "Fertig"}</button>
       </div>
     </main>
   )

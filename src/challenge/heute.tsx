@@ -24,12 +24,13 @@ function texte(l: Lage): [string, string] {
   ]
 }
 
-export function Heute({ lage: l, onZaehlen }: { lage: Lage; onZaehlen: () => void }) {
+export function Heute({ lage: l, zuruf, onZaehlen }: { lage: Lage; zuruf: string; onZaehlen: () => void }) {
   const [titel, text] = texte(l)
   return (
     <main className="heute">
       <h1>{titel}</h1>
       <p>{text}</p>
+      {zuruf && <p className="zuruf">{zuruf}</p>}
       <Treppe lage={l} />
       <button className="haupt" onClick={onZaehlen}>
         {l.phase !== "laeuft" ? "Mit Kamera üben" : l.noch === 0 ? "Weiter zählen" : "Mit Kamera zählen"}

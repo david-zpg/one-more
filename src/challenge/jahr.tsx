@@ -1,7 +1,10 @@
+import type { Best } from "./challenges"
 import { TAGE } from "./tage"
 import type { Lage } from "./tage"
 
-export function Jahr({ lage: l, children }: { lage: Lage; children?: React.ReactNode }) {
+type Props = { lage: Lage; best: Best; besterTag: number; children?: React.ReactNode }
+
+export function Jahr({ lage: l, best, besterTag, children }: Props) {
   const da = l.phase === "vorher" ? null : l
   const tage = (n: number) => `${n} ${n === 1 ? "Tag" : "Tage"}`
   const fertig = da ? da.geschafft.filter(Boolean).length : 0
@@ -38,6 +41,14 @@ export function Jahr({ lage: l, children }: { lage: Lage; children?: React.React
         <div>
           <dt>Längste Serie</dt>
           <dd>{tage(da?.laengste ?? 0)}</dd>
+        </div>
+        <div>
+          <dt>Bester Tag</dt>
+          <dd>{besterTag}</dd>
+        </div>
+        <div>
+          <dt>Bester Satz</dt>
+          <dd>{best.satz ?? 0}</dd>
         </div>
       </dl>
       {children}

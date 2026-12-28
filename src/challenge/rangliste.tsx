@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { fehlerText, gruppenziel, platzieren, rufe } from "./online"
+import { fehlerText, feuereAn, gruppenziel, platzieren, rufe, ZURUFE } from "./online"
 import type { Gruppe, Konto, Zeile } from "./online"
 
 const GRUPPEN: [Gruppe, string][] = [
@@ -12,15 +12,29 @@ type Props = {
   /** Ändert sich nach jedem Abgleich, dann wird neu geladen. */
   version: number
   beispiel?: Zeile[]
+  /** Wen ich heute schon anfeuere: Name und Nummer des Zurufs. */
+  gesendet: Record<string, number>
+  onGesendet: (name: string, zuruf: number) => void
   onAnmelden: () => void
 }
 
-export function Rangliste({ konto, version, beispiel, onAnmelden }: Props) {
+export function Rangliste({ konto, version, beispiel, gesendet, onGesendet, onAnmelden }: Props) {
   const [zeilen, setZeilen] = useState<Zeile[] | null>(beispiel ?? null)
   const [fehler, setFehler] = useState("")
   const [gruppe, setGruppe] = useState<Gruppe | null>(null)
   const [nach, setNach] = useState<"serie" | "gesamt">("serie")
   const code = konto?.code
+  const [offenBei, setOffenBei] = useState<string | null>(null)
+  const anfeuern = async (name: string, zuruf: number) => {
+    setOffenBei(null)
+    try {
+      if (code) await feuereAn(code, name, zuruf)
+      onGesendet(name, zuruf)
+      setFehler("")
+    } catch (e) {
+      setFehler(fehlerText(e))
+    }
+  }
 
   useEffect(() => {
     if (!code || beispiel) return
@@ -102,6 +116,25 @@ export function Rangliste({ konto, version, beispiel, onAnmelden }: Props) {
               {z.heute && <small>heute geschafft</small>}
             </strong>
             <strong>{z[nach].toLocaleString("de")}</strong>
+            {!z.ich && (
+              <button
+                className={gesendet[z.name] ? "feuer an" : "feuer"}
+                aria-expanded={offenBei === z.name}
+                aria-label={gesendet[z.name] ? `Zuruf für ${z.name} ändern` : `${z.name} anfeuern`}
+                onClick={() => setOffenBei(offenBei === z.name ? null : z.name)}
+              >
+                {ZURUFE[(gesendet[z.name] ?? 1) - 1]}
+              </button>
+            )}
+            {offenBei === z.name && (
+              <div className="zurufe">
+                {ZURUFE.map((e, i) => (
+                  <button key={e} aria-label={`Mit ${e} anfeuern`} onClick={() => void anfeuern(z.name, i + 1)}>
+                    {e}
+                  </button>
+                ))}
+              </div>
+            )}
           </li>
         ))}
       </ol>

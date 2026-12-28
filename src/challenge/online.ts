@@ -1,6 +1,7 @@
+import type { Best, BestZeile } from "./challenges"
 import type { Stand } from "./tage"
 
-/** Beides darf öffentlich sein: Die Datenbank erlaubt damit nur vier Funktionen. */
+/** Beides darf öffentlich sein: Die Datenbank erlaubt damit nur die freigegebenen Funktionen. */
 const ADRESSE = "https://hsndipbpcktbjcotadth.supabase.co"
 const SCHLUESSEL = "sb_publishable_lXH1oJmgqqwBwhRYWz_sKw_H2wh3hPr"
 
@@ -76,6 +77,23 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
 /** Schickt die Tage vom Handy und bekommt den gemeinsamen Stand zurück. */
 export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
   return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
+}
+
+/** Schickt die eigenen Bestwerte und bekommt die der ganzen Gruppe zurück. */
+export const holeBestwerte = (code: string, neu: Best) => rufe<BestZeile[]>("bestwerte", { code, neu })
+
+/** Feste Zurufe statt freier Texte: So muss niemand Nachrichten prüfen. Nummer = Platz + 1. */
+export const ZURUFE = ["💪", "🔥", "👏", "🚀"]
+export type Zurufe = { bekommen: { von: string; zuruf: number }[]; gesendet: Record<string, number> }
+export const holeZurufe = (code: string) => rufe<Zurufe>("zurufe", { code })
+export const feuereAn = (code: string, wen: string, was: number) => rufe<null>("anfeuern", { code, wen, was })
+
+export function zurufText(z: Zurufe["bekommen"]) {
+  if (!z.length) return ""
+  const namen = z.slice(0, 3).map((x) => `${x.von} ${ZURUFE[x.zuruf - 1] ?? ""}`.trim())
+  if (z.length > 3) namen.push(`${z.length - 3} weitere`)
+  const text = namen.length > 1 ? `${namen.slice(0, -1).join(", ")} und ${namen.at(-1)}` : namen[0]
+  return `${text} ${z.length > 1 ? "feuern" : "feuert"} dich an.`
 }
 
 /** Der Gruppencode steht hinter # und wird deshalb beim Öffnen an keinen Server geschickt. */

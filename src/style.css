@@ -181,3 +181,41 @@ button:disabled { opacity: 0.55; }
 .erinnerung select { min-height: 50px; padding: 0 12px; border: 2px solid var(--leise); border-radius: 10px; background: var(--flaeche); color: inherit; font: inherit; font-weight: 800; }
 .erinnerung a { min-height: 54px; display: grid; place-items: center; border-radius: 10px; background: var(--knopf); color: var(--knopftext); font-weight: 900; font-style: italic; text-decoration: none; }
 .erinnerung :is(a, select):focus-visible { outline: 3px solid var(--fokus); outline-offset: 3px; }
+
+nav button { padding: 0 2px; font-size: clamp(0.85rem, 4vw, 1rem); }
+.zuruf { font-weight: 700; }
+.rekord { justify-self: start; align-self: flex-start; padding: 8px 14px; border-radius: 10px; background: var(--gruen); color: var(--nacht); font-weight: 800; }
+
+/* Challenges */
+.challenge { display: grid; gap: 8px; padding-top: 16px; border-top: 2px solid var(--stufe); }
+.challenge .haupt { min-height: 52px; }
+
+/* Kalender */
+.kalender > div { display: flex; align-items: center; justify-content: space-between; }
+.kalender button { width: 48px; font-size: 1.8rem; font-weight: 800; line-height: 1; }
+.kalender ol { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 0 6px; text-align: center; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.kalender li[aria-hidden] { color: var(--leise); font-size: 0.85rem; }
+.kalender li[class] { min-height: 38px; display: grid; place-items: center; transform: skewX(-9deg); font-weight: 700; }
+.kalender li span { transform: skewX(9deg); }
+.kalender .ja { background: var(--gruen); color: var(--nacht); }
+.kalender .teil { background: linear-gradient(to top, var(--gruen) 35%, var(--flaeche) 35%); box-shadow: inset 0 0 0 2px var(--nein); }
+.kalender .nein { box-shadow: inset 0 0 0 2px var(--nein); }
+.kalender .heute { display: grid; background: var(--flaeche); box-shadow: inset 0 0 0 3px var(--text); }
+.kalender .kommt { background: var(--stufe); color: var(--leise); }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; color: var(--leise); font-size: 0.95rem; }
+.legende i { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -2px; transform: skewX(-9deg); }
+
+/* Abzeichen: Die Fläche füllt sich bis zum Ziel. */
+.abzeichen ul { list-style: none; margin: 10px 0 0; padding: 0 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.abzeichen li { position: relative; isolation: isolate; min-height: 72px; padding: 10px 12px; display: grid; align-content: center; line-height: 1.2; }
+.abzeichen li::before, .abzeichen li::after { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--flaeche); transform: skewX(-9deg); }
+.abzeichen li::after { z-index: -1; background: linear-gradient(to right, var(--rang) calc(var(--anteil) * 100%), transparent 0); }
+.abzeichen .ja { color: var(--nacht); }
+.abzeichen .ja::after { background: var(--gruen); }
+
+/* Anfeuern */
+.rang li:has(.feuer) { grid-template-columns: 30px 1fr auto 48px; padding-right: 14px; }
+.feuer { font-size: 1.3rem; filter: grayscale(1); opacity: 0.6; }
+.feuer.an { filter: none; opacity: 1; }
+.zurufe { grid-column: 1 / -1; display: flex; justify-content: space-around; padding-bottom: 6px; }
+.zurufe button { min-width: 56px; font-size: 1.7rem; }

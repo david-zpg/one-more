@@ -4,21 +4,29 @@ import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
+import { abzeichen } from "./abzeichen"
+import { AbzeichenListe } from "./abzeichen-ansicht"
+import { CHALLENGES, istBesser, ladeBest, verbindeBest, wertText } from "./challenges"
+import type { Art, Best, BestZeile } from "./challenges"
+import { Challenges } from "./challenges-seite"
 import { ErinnerungWahl } from "./erinnerung-wahl"
 import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
 import { Feier } from "./feier"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
+import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, gruppeAusAdresse, istWeg, ladeKonto, verbinde } from "./online"
-import type { Konto, Zeile } from "./online"
+import { abgleichen, gruppeAusAdresse, holeBestwerte, holeZurufe, istWeg, ladeKonto, verbinde, zurufText } from "./online"
+import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { beispiel, datumBerlin, lade, lage, LEER, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
 
 const SPEICHER = "liegestuetze-365"
 const KONTO = "liegestuetze-365-konto"
+const BEST = "liegestuetze-365-best"
+const KEINE_ZURUFE: Zurufe = { bekommen: [], gesendet: {} }
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
 const MAX_BILDER = 6000
 
@@ -41,6 +49,18 @@ const BEISPIEL_LISTE: Zeile[] | undefined = BEISPIEL
     )
   : undefined
 
+const BEISPIEL_BEST: Best = BEISPIEL ? { minute: 31, pausenlos: 38, zeit50: 1124, satz: 18 } : {}
+const BEISPIEL_BESTLISTE: BestZeile[] = BEISPIEL
+  ? [
+      { art: "minute", name: "Eisenbert", wert: 44, ich: false },
+      { art: "minute", name: "Du", wert: 31, ich: true },
+      { art: "minute", name: "Kniefrei", wert: 27, ich: false },
+    ]
+  : []
+const BEISPIEL_ZURUFE: Zurufe = BEISPIEL
+  ? { bekommen: [{ von: "Eisenbert", zuruf: 2 }, { von: "Kniefrei", zuruf: 1 }], gesendet: { "Frau Planke": 3 } }
+  : KEINE_ZURUFE
+
 const lies = (schluessel: string) => {
   try {
     return localStorage.getItem(schluessel)
@@ -62,22 +82,34 @@ function anfang() {
   return lade(lies(SPEICHER))
 }
 
-const REITER = ["Heute", "Rangliste", "Mein Jahr"] as const
+const REITER = ["Heute", "Challenges", "Rangliste", "Mein Jahr"] as const
 type Reiter = (typeof REITER)[number]
 
 export function App() {
   const [stand, setStand] = useState(anfang)
   const [heute, setHeute] = useState(() => datumBerlin())
   const [reiter, setReiter] = useState<Reiter>("Heute")
-  const [aufbau, setAufbau] = useState(false)
+  const [aufbau, setAufbau] = useState<{ art: Art | null } | null>(null)
   const [satz, setSatz] = useState<{
     ton: Ton
+    art: Art | null
+    /** Abzeichen, die es vor diesem Satz schon gab. */
+    abzeichen: string[]
     vorher: number
     ziel: number | null
     /** Der ganze Satz zählt für den Tag, an dem er begann. Beim Üben null. */
     datum: Datum | null
   } | null>(null)
-  const [ergebnis, setErgebnis] = useState<number | null>(null)
+  const [ergebnis, setErgebnis] = useState<{
+    anzahl: number
+    art: Art | null
+    wert: number | null
+    rekord: boolean
+    abzeichen: string[]
+  } | null>(null)
+  const [best, setBest] = useState<Best>(() => (BEISPIEL ? BEISPIEL_BEST : ladeBest(lies(BEST))))
+  const [bestliste, setBestliste] = useState(BEISPIEL_BESTLISTE)
+  const [zurufe, setZurufe] = useState(BEISPIEL_ZURUFE)
   const [feier, setFeier] = useState<number | null>(BEISPIEL && FRAGE === "feier" ? 22 : null)
   const [farbe, setFarbe] = useState(gemerkteFarbe)
   const frames = useRef<Frame[]>([])
@@ -97,6 +129,12 @@ export function App() {
     if (!BEISPIEL) schreib(KONTO, konto)
   }, [konto])
 
+  const bestJetzt = useRef(best)
+  useEffect(() => {
+    bestJetzt.current = best
+    if (!BEISPIEL) schreib(BEST, best)
+  }, [best])
+
   // Abgleich beim Öffnen, nach jedem Satz, beim Zurückkommen und wenn das Netz wieder da ist.
   const code = konto?.code
   const codeJetzt = useRef(code)
@@ -110,6 +148,15 @@ export function App() {
       setStand((s) => verbinde(s, { start, tage }))
       setOnline("ok")
       setVersion((v) => v + 1)
+      // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
+      const [b, z] = await Promise.allSettled([holeBestwerte(code, bestJetzt.current), holeZurufe(code)])
+      if (codeJetzt.current !== code) return
+      if (b.status === "fulfilled") {
+        setBestliste(b.value)
+        const eigene = Object.fromEntries(b.value.filter((x) => x.ich).map((x) => [x.art, x.wert])) as Best
+        setBest((alt) => verbindeBest(alt, eigene))
+      }
+      if (z.status === "fulfilled") setZurufe(z.value)
     } catch (e) {
       if (codeJetzt.current === code) setOnline(istWeg(e) ? "weg" : "fehler")
     }
@@ -147,12 +194,17 @@ export function App() {
 
   const l = lage(stand, heute)
 
-  const starten = () => {
+  const alleAbzeichen = abzeichen(l, best)
+  const erreicht = alleAbzeichen.filter((a) => a.ist >= a.ziel)
+
+  const starten = (art: Art | null) => {
     frames.current = []
-    setAufbau(false)
+    setAufbau(null)
     setErgebnis(null)
     setSatz({
       ton: erstelleTon(),
+      art,
+      abzeichen: erreicht.map((a) => a.id),
       vorher: l.phase === "laeuft" ? l.heute : 0,
       ziel: l.phase === "laeuft" ? l.tag : null,
       datum: l.phase === "laeuft" ? heute : null,
@@ -165,17 +217,30 @@ export function App() {
         ton={satz.ton}
         vorher={satz.vorher}
         ziel={satz.ziel}
+        art={satz.art}
         onFrame={merken}
         onRep={onRep}
-        onFertig={(anzahl) => {
+        onFertig={(anzahl, wert) => {
           satz.ton.close()
           setSatz(null)
           if (anzahl === null) {
-            setAufbau(true)
+            setAufbau({ art: satz.art })
             return
           }
           if (stufeGeschafft(satz.vorher, anzahl, satz.ziel)) setFeier(satz.ziel)
-          setErgebnis(anzahl)
+          // Vor dem Start ist alles Übung, auch die Rekorde.
+          const neu: Best = {}
+          if (l.phase !== "vorher") {
+            if (anzahl > 0) neu.satz = anzahl
+            if (satz.art && wert) neu[satz.art] = wert
+          }
+          const rekord = satz.art
+            ? neu[satz.art] !== undefined && istBesser(satz.art, neu[satz.art]!, best[satz.art])
+            : neu.satz !== undefined && best.satz !== undefined && neu.satz > best.satz
+          // Gleich merken, damit der Abgleich unten den neuen Wert mitschickt.
+          bestJetzt.current = verbindeBest(best, neu)
+          setBest(bestJetzt.current)
+          setErgebnis({ anzahl, art: satz.art, wert, rekord, abzeichen: satz.abzeichen })
           void abgleich()
         }}
       />
@@ -207,10 +272,10 @@ export function App() {
         </p>
         <p className="leise">Das Kamerabild bleibt auf deinem Handy.</p>
         <div className="unten">
-          <button className="haupt" onClick={starten}>
+          <button className="haupt" onClick={() => starten(aufbau.art)}>
             Kamera starten
           </button>
-          <button className="neben" onClick={() => setAufbau(false)}>
+          <button className="neben" onClick={() => setAufbau(null)}>
             Zurück
           </button>
         </div>
@@ -228,48 +293,75 @@ export function App() {
       </Feier>
     )
 
-  if (ergebnis !== null)
+  if (ergebnis !== null) {
+    const challenge = CHALLENGES.find((c) => c.art === ergebnis.art)
+    const neue = erreicht.filter((a) => !ergebnis.abzeichen.includes(a.id))
+    const saetze = `${ergebnis.anzahl} ${ergebnis.anzahl === 1 ? "Liegestütz" : "Liegestütze"}`
     return (
       <main className="blatt">
         <h1>
-          {ergebnis === 0
+          {ergebnis.anzahl === 0
             ? "In diesem Satz wurde nichts gezählt"
-            : `${ergebnis} ${ergebnis === 1 ? "Liegestütz" : "Liegestütze"} in diesem Satz`}
+            : challenge && ergebnis.wert
+              ? `${wertText(challenge.art, ergebnis.wert)} ${challenge.einheit}`
+              : `${saetze} in diesem Satz`}
         </h1>
+        {challenge && ergebnis.anzahl > 0 && (
+          <p>{ergebnis.wert ? challenge.name : `${challenge.name}: diesmal nicht geschafft. Gleich noch mal?`}</p>
+        )}
+        {ergebnis.rekord && <p className="rekord">Neuer Rekord!</p>}
+        {neue.length > 0 && (
+          <p className="rekord">
+            {neue.length === 1 ? "Neues Abzeichen" : "Neue Abzeichen"}: {neue.map((a) => a.name).join(", ")}
+          </p>
+        )}
         {l.phase === "vorher" && <p>Das war zum Üben. Gezählt wird ab dem 1. Januar.</p>}
         {frames.current.length > 0 && (
-          <TestdatenTeilen frames={frames.current} gezaehlt={ergebnis} />
+          <TestdatenTeilen frames={frames.current} gezaehlt={ergebnis.anzahl} />
         )}
         {Aufnahme && frames.current.length > 0 && (
           <Suspense>
-            <Aufnahme frames={frames.current} gezaehlt={ergebnis} />
+            <Aufnahme frames={frames.current} gezaehlt={ergebnis.anzahl} />
           </Suspense>
         )}
         <div className="unten">
           <button className="haupt" onClick={() => setErgebnis(null)}>
             Weiter
           </button>
-          <button className="neben" onClick={starten}>
-            Noch ein Satz
+          <button className="neben" onClick={() => starten(ergebnis.art)}>
+            {challenge ? "Noch ein Versuch" : "Noch ein Satz"}
           </button>
         </div>
       </main>
     )
+  }
 
   return (
     <div className="app">
       <Kopf />
-      {reiter === "Heute" && <Heute lage={l} onZaehlen={() => setAufbau(true)} />}
+      {reiter === "Heute" && <Heute lage={l} zuruf={zurufText(zurufe.bekommen)} onZaehlen={() => setAufbau({ art: null })} />}
+      {reiter === "Challenges" && (
+        <Challenges
+          best={best}
+          zeilen={bestliste}
+          angemeldet={!!konto || BEISPIEL}
+          onStart={(art) => setAufbau({ art })}
+        />
+      )}
       {reiter === "Rangliste" && (
         <Rangliste
           konto={konto}
           version={version}
           beispiel={BEISPIEL_LISTE}
+          gesendet={zurufe.gesendet}
+          onGesendet={(name, zuruf) => setZurufe((z) => ({ ...z, gesendet: { ...z.gesendet, [name]: zuruf } }))}
           onAnmelden={() => setAnmelden(true)}
         />
       )}
       {reiter === "Mein Jahr" && (
-        <Jahr lage={l}>
+        <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
+          <Kalender stand={stand} heute={heute} />
+          <AbzeichenListe alle={alleAbzeichen} />
           {konto ? (
             <>
               {online === "fehler" && (
@@ -283,6 +375,9 @@ export function App() {
                 online={online}
                 onWeg={() => {
                   setStand(LEER)
+                  setBest({})
+                  setBestliste([])
+                  setZurufe(KEINE_ZURUFE)
                   setKonto(null)
                   setOnline("offen")
                   setReiter("Heute")
