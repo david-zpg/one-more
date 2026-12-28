@@ -41,25 +41,37 @@ begin
   return wer;
 end $$;
 
-delete from privat.einstellungen;
-insert into privat.einstellungen values (privat.hash('HIER_GRUPPENCODE'));
+-- Steht hier noch der Platzhalter, bleibt der bisherige Gruppencode gültig.
+do $$ begin
+  if 'HIER_GRUPPENCODE' <> 'HIER_' || 'GRUPPENCODE' then
+    delete from privat.einstellungen;
+    insert into privat.einstellungen values (privat.hash('HIER_GRUPPENCODE'));
+  end if;
+end $$;
 
-create or replace function public.beitreten(gruppe text, spitzname text) returns text
+-- Der Code entsteht auf dem Handy. Geht die Antwort verloren, darf es mit demselben Code noch mal fragen.
+drop function if exists public.beitreten(text, text);
+create or replace function public.beitreten(gruppe text, spitzname text, code text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   n text := btrim(regexp_replace(coalesce(spitzname, ''), ' +', ' ', 'g'));
-  c text := upper(left(replace(gen_random_uuid()::text, '-', ''), 16));
+  h text := privat.hash(code);
 begin
   if not exists (select 1 from privat.einstellungen where gruppencode_hash = privat.hash(gruppe)) then
     raise exception 'gruppe_falsch';
   end if;
   if n !~ '^[[:alnum:]äöüÄÖÜß ._-]{2,20}$' then raise exception 'name_ungueltig'; end if;
-  if (select count(*) from privat.personen) >= 1000 then raise exception 'voll'; end if;
+  if length(regexp_replace(coalesce(code, ''), '[^0-9A-Za-z]', '', 'g')) < 16 then raise exception 'code_falsch'; end if;
   begin
-    insert into privat.personen (name, code_hash) values (n, privat.hash(c));
+    update privat.personen set name = n where code_hash = h;
+    if found then return; end if;
+    if (select count(*) from privat.personen) >= 1000 then raise exception 'voll'; end if;
+    if (select count(*) from privat.personen where angelegt > now() - interval '1 hour') >= 100 then
+      raise exception 'zu_viele';
+    end if;
+    insert into privat.personen (name, code_hash) values (n, h);
   exception when unique_violation then raise exception 'name_vergeben';
   end;
-  return regexp_replace(c, '(.{4})(.{4})(.{4})(.{4})', '\1-\2-\3-\4');
 end $$;
 
 -- Nimmt die Tage vom Handy an und gibt den gemeinsamen Stand zurück.
@@ -68,17 +80,19 @@ language plpgsql security definer set search_path = '' as $$
 declare
   p uuid := privat.wer(code);
   h date := privat.heute();
+  s date;
   k text; w jsonb; d date;
 begin
+  -- Der Start steht nach dem ersten Abgleich fest. Frühere Tage zählen dann nicht mehr.
+  select start into s from privat.personen where id = p;
   for k, w in select * from jsonb_each(case when jsonb_typeof(neu) = 'object' then neu else '{}'::jsonb end) limit 400 loop
     if k !~ '^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$' or w::text !~ '^[1-9]\d{0,3}$' or w::text::int > 5000 then continue; end if;
     begin d := k::date; exception when others then continue; end;
-    -- Bis zu sieben Tage nachreichen, falls das Handy kein Netz hatte.
-    if d < date '2027-01-01' or d > h or d < h - 7 then continue; end if;
+    if d < coalesce(s, date '2027-01-01') or d > h then continue; end if;
     insert into privat.tage values (p, d, w::text::int)
       on conflict (person, datum) do update set anzahl = greatest(privat.tage.anzahl, excluded.anzahl);
   end loop;
-  update privat.personen set start = least(start, (select min(datum) from privat.tage where person = p)) where id = p;
+  update privat.personen set start = coalesce(start, (select min(datum) from privat.tage where person = p)) where id = p;
   return (
     select jsonb_build_object('name', x.name, 'start', x.start, 'tage',
       coalesce((select jsonb_object_agg(datum, anzahl) from privat.tage where person = p), '{}'::jsonb))
@@ -98,7 +112,7 @@ begin
       where t.anzahl >= t.datum - x.start + 1 and t.datum - x.start < 365
     ), serien as (
       -- Solange heute noch offen ist, gilt die Serie bis gestern.
-      select person, count(*) as serie from fertig group by person, insel having max(datum) >= h - 1
+      select person, count(*) as serie from fertig group by person, insel having max(datum) >= least(h, (select start + 365 from privat.personen where id = person)) - 1
     )
     select coalesce(jsonb_agg(jsonb_build_object(
       'name', x.name,
@@ -118,5 +132,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) from public;
-grant execute on function public.beitreten(text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text) to anon;

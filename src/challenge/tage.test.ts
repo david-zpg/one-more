@@ -46,6 +46,10 @@ describe("plusEins", () => {
     const a = plusEins(plusEins(LEER, "2027-01-04"), "2027-01-04")
     expect(a).toEqual({ start: "2027-01-04", tage: { "2027-01-04": 2 } })
   })
+  it("schreibt einen Satz über Mitternacht dem Tag gut, an dem er begann", () => {
+    const s = mit("2027-01-01", 1, 2, 1)
+    expect(plusEins(s, "2027-01-02").tage).toMatchObject({ "2027-01-02": 3, "2027-01-03": 1 })
+  })
   it("speichert vor dem 1. Januar nichts", () => {
     expect(plusEins(LEER, "2026-12-31")).toEqual(LEER)
   })

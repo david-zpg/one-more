@@ -83,6 +83,7 @@ export function Rangliste({ konto, version, beispiel, onAnmelden }: Props) {
             <span>{z.platz}</span>
             <strong>
               {z.name}
+              {z.ich && !beispiel && " (du)"}
               {z.heute && <small>heute geschafft</small>}
             </strong>
             <strong>{z[nach].toLocaleString("de")}</strong>

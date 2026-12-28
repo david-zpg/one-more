@@ -18,7 +18,8 @@ type ZaehlenProps = {
   vorher: number
   /** Tagesziel; null beim Üben vor dem Start. */
   ziel: number | null
-  onFertig: (anzahl: number) => void
+  /** null, wenn die Kamera gar nicht erst startete. */
+  onFertig: (anzahl: number | null) => void
 }
 
 export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: ZaehlenProps) {
@@ -100,7 +101,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, onFertig }: Zaehlen
             </p>
           </>
         )}
-        <button onClick={() => onFertig(count)}>{status === "error" ? "Zurück" : "Fertig"}</button>
+        <button onClick={() => onFertig(status === "error" ? null : count)}>{status === "error" ? "Zurück" : "Fertig"}</button>
       </div>
     </main>
   )

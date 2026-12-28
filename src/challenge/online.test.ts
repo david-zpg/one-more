@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, fehlerText, gruppeAusAdresse, ladeKonto, platzieren, rufe, verbinde } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, istWeg, ladeKonto, neuerCode, platzieren, rufe, verbinde } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -28,13 +28,20 @@ it("fehlerText erklärt bekannte und unbekannte Fehler", () => {
 })
 
 describe("verbinde", () => {
-  it("nimmt je Tag den größeren Wert und den früheren Start", () =>
+  it("nimmt je Tag den größeren Wert", () =>
     expect(
       verbinde(
-        { start: "2027-01-02", tage: { "2027-01-02": 5, "2027-01-03": 1 } },
+        { start: "2027-01-01", tage: { "2027-01-02": 5, "2027-01-03": 1 } },
         { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-03": 4 } }
       )
     ).toEqual({ start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-02": 5, "2027-01-03": 4 } }))
+  it("hält sich an den Start des Kontos und lässt frühere Tage weg", () =>
+    expect(
+      verbinde(
+        { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-04": 2 } },
+        { start: "2027-01-03", tage: { "2027-01-03": 1 } }
+      )
+    ).toEqual({ start: "2027-01-03", tage: { "2027-01-03": 1, "2027-01-04": 2 } }))
   it("kommt mit leeren Ständen zurecht", () => {
     const s = { start: "2027-01-01", tage: { "2027-01-01": 1 } }
     expect(verbinde({ start: null, tage: {} }, s)).toEqual(s)
@@ -42,11 +49,21 @@ describe("verbinde", () => {
   })
 })
 
-it("abgleichen schickt nur Tage ab einer Woche zurück", async () => {
+it("abgleichen schickt alle Tage, auch lange zurückliegende", async () => {
   const f = antwort(200, { name: "Bert", start: "2027-01-01", tage: {} })
-  await abgleichen("C", { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-20": 20 } }, "2027-01-21", f)
+  await abgleichen("C", { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-20": 20 } }, f)
   const [, init] = f.mock.calls[0] as unknown as [string, RequestInit]
-  expect(JSON.parse(init.body as string)).toEqual({ code: "C", neu: { "2027-01-20": 20 } })
+  expect(JSON.parse(init.body as string)).toEqual({ code: "C", neu: { "2027-01-01": 1, "2027-01-20": 20 } })
+})
+
+it("neuerCode ist jedes Mal anders und gut lesbar", () => {
+  expect(neuerCode()).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/)
+  expect(neuerCode()).not.toBe(neuerCode())
+})
+
+it("istWeg erkennt nur ein gelöschtes Konto, kein fehlendes Netz", () => {
+  expect(istWeg(new Error("code_falsch"))).toBe(true)
+  expect(istWeg(new Error("kein_netz"))).toBe(false)
 })
 
 it("gruppeAusAdresse liest den Einladungslink", () => {

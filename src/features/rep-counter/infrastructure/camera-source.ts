@@ -34,7 +34,12 @@ export async function createCameraSource(video: HTMLVideoElement): Promise<Frame
     element: video,
     kind: "camera",
     start: () => Promise.resolve(),
-    onEnded: () => () => {},
+    // Ein Anruf oder eine andere App kann die Kamera wegnehmen.
+    onEnded: (cb) => {
+      const [spur] = stream.getVideoTracks()
+      spur?.addEventListener("ended", cb)
+      return () => spur?.removeEventListener("ended", cb)
+    },
     stop: () => {
       stream.getTracks().forEach((t) => t.stop())
       video.srcObject = null

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fehlerText, rufe } from "./online"
+import { fehlerText, istWeg, neuerCode, rufe } from "./online"
 import type { Konto } from "./online"
 
 export function Datenschutz() {
@@ -22,15 +22,18 @@ export function Datenschutz() {
 
 type AnmeldenProps = {
   gruppe: string
+  vorStart: boolean
   onKonto: (konto: Konto, neu: boolean) => void
   onSpaeter: () => void
 }
 
-export function Anmelden({ gruppe, onKonto, onSpaeter }: AnmeldenProps) {
+export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps) {
   const [mitCode, setMitCode] = useState(false)
   const [name, setName] = useState("")
   const [gruppencode, setGruppencode] = useState(gruppe)
   const [code, setCode] = useState("")
+  // Bleibt bei einem neuen Versuch gleich: Kam nur die Antwort nicht an, ist das Konto schon da.
+  const [eigener] = useState(neuerCode)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
 
@@ -40,11 +43,14 @@ export function Anmelden({ gruppe, onKonto, onSpaeter }: AnmeldenProps) {
     setLaeuft(true)
     setFehler("")
     try {
-      const c = mitCode
-        ? code.trim()
-        : await rufe<string>("beitreten", { gruppe: gruppencode, spitzname: name })
-      const { name: echt } = await rufe<{ name: string }>("abgleich", { code: c, neu: {} })
-      onKonto({ name: echt, code: c }, !mitCode)
+      if (mitCode) {
+        const c = code.trim()
+        const { name: echt } = await rufe<{ name: string }>("abgleich", { code: c, neu: {} })
+        onKonto({ name: echt, code: c }, false)
+      } else {
+        await rufe("beitreten", { gruppe: gruppencode, spitzname: name, code: eigener })
+        onKonto({ name: name.trim().replace(/ +/g, " "), code: eigener }, true)
+      }
     } catch (f) {
       setFehler(fehlerText(f))
       setLaeuft(false)
@@ -57,7 +63,7 @@ export function Anmelden({ gruppe, onKonto, onSpaeter }: AnmeldenProps) {
       <p>
         {mitCode
           ? "Gib den Code ein, den du beim Anmelden bekommen hast."
-          : "Tag 1 ist einer, Tag 365 sind 365. Los geht es am 1. Januar. Unter welchem Namen machst du mit?"}
+          : `Tag 1 ist einer, Tag 365 sind 365. ${vorStart ? "Los geht es am 1. Januar." : "Dein Tag 1 beginnt mit deinem ersten Liegestütz."} Unter welchem Namen machst du mit?`}
       </p>
       <form className="felder" onSubmit={los}>
         {mitCode ? (
@@ -147,9 +153,11 @@ export function NeuerCode({ konto, onWeiter }: { konto: Konto; onWeiter: () => v
   )
 }
 
-export function KontoBereich({ konto, onWeg }: { konto: Konto; onWeg: () => void }) {
+type KontoProps = { konto: Konto; online: "offen" | "ok" | "fehler" | "weg"; onWeg: () => void }
+
+export function KontoBereich({ konto, online, onWeg }: KontoProps) {
   const [zeigen, setZeigen] = useState(false)
-  const [frage, setFrage] = useState(false)
+  const [frage, setFrage] = useState<"abmelden" | "loeschen" | null>(null)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
 
@@ -160,10 +168,23 @@ export function KontoBereich({ konto, onWeg }: { konto: Konto; onWeg: () => void
       await rufe("loeschen", { code: konto.code })
       onWeg()
     } catch (e) {
+      // Schon auf einem anderen Handy gelöscht: Dann ist hier nur noch aufzuräumen.
+      if (istWeg(e)) return onWeg()
       setFehler(fehlerText(e))
       setLaeuft(false)
     }
   }
+
+  if (online === "weg")
+    return (
+      <section className="konto">
+        <h2>Dieses Konto gibt es nicht mehr</h2>
+        <p>{konto.name} wurde gelöscht, vielleicht auf einem anderen Handy.</p>
+        <button className="haupt" onClick={onWeg}>
+          Von diesem Handy entfernen
+        </button>
+      </section>
+    )
 
   return (
     <section className="konto">
@@ -177,18 +198,33 @@ export function KontoBereich({ konto, onWeg }: { konto: Konto; onWeg: () => void
       )}
       {frage ? (
         <div className="frage">
-          <p>Konto und alle Liegestütze endgültig löschen? Das lässt sich nicht rückgängig machen.</p>
-          <button className="gefahr" disabled={laeuft} onClick={loeschen}>
-            Endgültig löschen
+          <p>
+            {frage === "loeschen"
+              ? "Konto und alle Liegestütze endgültig löschen? Das lässt sich nicht rückgängig machen."
+              : online === "ok"
+                ? "Hast du deinen Code gespeichert? Ohne ihn kommst du nicht wieder in dein Konto."
+                : "Dein Stand ist noch nicht online gespeichert. Wenn du dich jetzt abmeldest, geht das Letzte verloren."}
+          </p>
+          <button
+            className="gefahr"
+            disabled={laeuft}
+            onClick={frage === "loeschen" ? loeschen : onWeg}
+          >
+            {frage === "loeschen" ? "Endgültig löschen" : "Abmelden"}
           </button>
-          <button className="neben" disabled={laeuft} onClick={() => setFrage(false)}>
+          <button className="neben" disabled={laeuft} onClick={() => setFrage(null)}>
             Abbrechen
           </button>
         </div>
       ) : (
-        <button className="neben" onClick={() => setFrage(true)}>
-          Konto löschen
-        </button>
+        <>
+          <button className="neben" onClick={() => setFrage("abmelden")}>
+            Auf diesem Handy abmelden
+          </button>
+          <button className="neben" onClick={() => setFrage("loeschen")}>
+            Konto löschen
+          </button>
+        </>
       )}
       {fehler && (
         <p role="alert" className="fehler">

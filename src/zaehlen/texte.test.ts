@@ -38,6 +38,8 @@ describe("hinweis", () => {
   ] as const)("%s / %s", (state, grund, text) =>
     expect(hinweis("running", state, grund)).toBe(text)
   )
+  it("sagt, wenn die Kamera unterbrochen wurde", () =>
+    expect(hinweis("ended", "READY", null)).toBe("Die Kamera wurde unterbrochen. Tippe auf Fertig und starte neu."))
   it("zeigt beim Laden, dass die Kamera startet", () =>
     expect(hinweis("loading", "IDLE", null)).toBe("Kamera startet …"))
 })

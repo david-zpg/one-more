@@ -1,16 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { Frame } from "../features/rep-counter/domain/types"
-import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { erstelleTon } from "../zaehlen/ton"
 import type { Ton } from "../zaehlen/ton"
 import { Position, Zaehlen } from "../zaehlen/zaehl-seite"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
-import { abgleichen, gruppeAusAdresse, ladeKonto, verbinde } from "./online"
+import { abgleichen, gruppeAusAdresse, istWeg, ladeKonto, verbinde } from "./online"
 import type { Konto, Zeile } from "./online"
 import { Rangliste } from "./rangliste"
 import { beispiel, datumBerlin, lade, lage, LEER, plusEins } from "./tage"
+import type { Datum } from "./tage"
 
 const SPEICHER = "liegestuetze-365"
 const KONTO = "liegestuetze-365-konto"
@@ -64,14 +64,20 @@ export function App() {
   const [heute, setHeute] = useState(() => datumBerlin())
   const [reiter, setReiter] = useState<Reiter>("Heute")
   const [aufbau, setAufbau] = useState(false)
-  const [satz, setSatz] = useState<{ ton: Ton; vorher: number; ziel: number | null } | null>(null)
+  const [satz, setSatz] = useState<{
+    ton: Ton
+    vorher: number
+    ziel: number | null
+    /** Der ganze Satz zählt für den Tag, an dem er begann. Beim Üben null. */
+    datum: Datum | null
+  } | null>(null)
   const [ergebnis, setErgebnis] = useState<number | null>(null)
   const frames = useRef<Frame[]>([])
 
   const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
   const [neu, setNeu] = useState(false)
   const [anmelden, setAnmelden] = useState(!konto && !BEISPIEL)
-  const [online, setOnline] = useState<"offen" | "ok" | "fehler">("offen")
+  const [online, setOnline] = useState<"offen" | "ok" | "fehler" | "weg">("offen")
   const [version, setVersion] = useState(0)
 
   const standJetzt = useRef(stand)
@@ -85,15 +91,19 @@ export function App() {
 
   // Abgleich beim Öffnen, nach jedem Satz, beim Zurückkommen und wenn das Netz wieder da ist.
   const code = konto?.code
+  const codeJetzt = useRef(code)
+  codeJetzt.current = code
   const abgleich = useCallback(async () => {
     if (!code) return
     try {
-      const { start, tage } = await abgleichen(code, standJetzt.current, datumBerlin())
+      const { start, tage } = await abgleichen(code, standJetzt.current)
+      // Inzwischen abgemeldet oder gelöscht: Die Antwort gehört nicht mehr hierher.
+      if (codeJetzt.current !== code) return
       setStand((s) => verbinde(s, { start, tage }))
       setOnline("ok")
       setVersion((v) => v + 1)
-    } catch {
-      setOnline("fehler")
+    } catch (e) {
+      if (codeJetzt.current === code) setOnline(istWeg(e) ? "weg" : "fehler")
     }
   }, [code])
   useEffect(() => {
@@ -121,7 +131,11 @@ export function App() {
   const merken = useCallback((f: Frame) => {
     if (frames.current.length < MAX_BILDER) frames.current.push(f)
   }, [])
-  const onRep = useCallback(() => setStand((s) => plusEins(s, datumBerlin())), [])
+  const satzDatum = satz?.datum
+  const onRep = useCallback(
+    () => setStand((s) => plusEins(s, satzDatum ?? datumBerlin())),
+    [satzDatum]
+  )
 
   const l = lage(stand, heute)
 
@@ -133,6 +147,7 @@ export function App() {
       ton: erstelleTon(),
       vorher: l.phase === "laeuft" ? l.heute : 0,
       ziel: l.phase === "laeuft" ? l.tag : null,
+      datum: l.phase === "laeuft" ? heute : null,
     })
   }
 
@@ -142,11 +157,15 @@ export function App() {
         ton={satz.ton}
         vorher={satz.vorher}
         ziel={satz.ziel}
-        onFrame={merken}
+        onFrame={Aufnahme ? merken : undefined}
         onRep={onRep}
         onFertig={(anzahl) => {
           satz.ton.close()
           setSatz(null)
+          if (anzahl === null) {
+            setAufbau(true)
+            return
+          }
           setErgebnis(anzahl)
           void abgleich()
         }}
@@ -157,6 +176,7 @@ export function App() {
     return (
       <Anmelden
         gruppe={gruppeAusAdresse(location.hash)}
+        vorStart={l.phase === "vorher"}
         onKonto={(k, istNeu) => {
           setKonto(k)
           setNeu(istNeu)
@@ -197,9 +217,6 @@ export function App() {
             : `${ergebnis} ${ergebnis === 1 ? "Liegestütz" : "Liegestütze"} in diesem Satz`}
         </h1>
         {l.phase === "vorher" && <p>Das war zum Üben. Gezählt wird ab dem 1. Januar.</p>}
-        {frames.current.length > 0 && (
-          <TestdatenTeilen frames={frames.current} gezaehlt={ergebnis} />
-        )}
         {Aufnahme && frames.current.length > 0 && (
           <Suspense>
             <Aufnahme frames={frames.current} gezaehlt={ergebnis} />
@@ -239,9 +256,11 @@ export function App() {
               )}
               <KontoBereich
                 konto={konto}
+                online={online}
                 onWeg={() => {
                   setStand(LEER)
                   setKonto(null)
+                  setOnline("offen")
                   setReiter("Heute")
                   setAnmelden(true)
                 }}

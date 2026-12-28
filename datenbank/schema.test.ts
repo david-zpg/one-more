@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { PGlite } from "@electric-sql/pglite"
 import { beforeEach, describe, expect, it } from "vitest"
 
-const SQL = readFileSync("datenbank/schema.sql", "utf8").replace("HIER_GRUPPENCODE", "TESTGRUPPE")
+const SQL = readFileSync("datenbank/schema.sql", "utf8").replaceAll("HIER_GRUPPENCODE", "TESTGRUPPE")
 let db: PGlite
 
 const heute = (d: string) =>
@@ -20,7 +20,11 @@ async function app<T>(fn: string, ...args: unknown[]): Promise<T> {
 }
 type Stand = { name: string; start: string | null; tage: Record<string, number> }
 type Zeile = { name: string; gruppe: string; serie: number; gesamt: number; heute: boolean; ich: boolean }
-const dazu = (name: string) => app<string>("beitreten", "testgruppe", name)
+const neuerCode = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()
+const dazu = async (name: string, code = neuerCode()) => {
+  await app("beitreten", "testgruppe", name, code)
+  return code
+}
 const abgleich = (code: string, tage: object = {}) => app<Stand>("abgleich", code, JSON.stringify(tage))
 
 beforeEach(async () => {
@@ -31,18 +35,33 @@ beforeEach(async () => {
 }, 60_000)
 
 describe("beitreten", () => {
-  it("gibt einen Code zurück, mit dem man seinen Stand bekommt", async () => {
+  it("nimmt den Code vom Handy an, mit dem man seinen Stand bekommt", async () => {
     const code = await dazu("  Frau  Planke ")
-    expect(code).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/)
     expect(await abgleich(code)).toEqual({ name: "Frau Planke", start: null, tage: {} })
-    expect((await abgleich(code.toLowerCase().replaceAll("-", " "))).name).toBe("Frau Planke")
+    expect((await abgleich(code.toLowerCase().replace(/(.{4})/g, "$1-"))).name).toBe("Frau Planke")
   })
   it("vergibt jeden Namen nur einmal, auch bei anderer Schreibweise", async () => {
     await dazu("Eisenbert")
     await expect(dazu("eisenBERT")).rejects.toThrow("name_vergeben")
   })
+  it("lässt sich mit demselben Code wiederholen, falls die Antwort verloren ging", async () => {
+    const c = await dazu("Bert")
+    await dazu("Bert", c)
+    await dazu("Berta", c)
+    expect((await abgleich(c)).name).toBe("Berta")
+    expect((await db.query("select 1 from privat.personen")).rows).toHaveLength(1)
+    await dazu("Bert")
+    await expect(dazu("Bert", c)).rejects.toThrow("name_vergeben")
+  })
+  it("lehnt zu kurze Codes ab", async () => {
+    await expect(dazu("Bert", "1234")).rejects.toThrow("code_falsch")
+  })
+  it("bremst massenhafte Anmeldungen", async () => {
+    await db.exec("insert into privat.personen (name, code_hash) select 'P' || i, 'h' || i from generate_series(1, 100) i")
+    await expect(dazu("Bert")).rejects.toThrow("zu_viele")
+  })
   it("lehnt falsche Gruppen und unpassende Namen ab", async () => {
-    await expect(app("beitreten", "falsch", "Bert")).rejects.toThrow("gruppe_falsch")
+    await expect(app("beitreten", "falsch", "Bert", neuerCode())).rejects.toThrow("gruppe_falsch")
     for (const n of ["", "a", "x".repeat(21), "a\nb", "<b>x</b>"])
       await expect(dazu(n)).rejects.toThrow("name_ungueltig")
   })
@@ -60,9 +79,21 @@ describe("abgleich", () => {
     const c = await dazu("Bert")
     await heute("2027-02-01")
     const s = await abgleich(c, {
-      "2026-12-31": 5, "2027-02-02": 5, "2027-01-20": 5, "2027-02-01": -3, "2027-01-31": 99999, "2027-01-30": "x", quatsch: 1,
+      "2026-12-31": 5, "2027-02-02": 5, "2027-02-01": -3, "2027-01-31": 99999, "2027-01-30": "x", quatsch: 1,
     })
     expect(s).toMatchObject({ start: null, tage: {} })
+  })
+  it("nimmt auch Tage an, die lange zurückliegen", async () => {
+    const c = await dazu("Bert")
+    await heute("2027-03-01")
+    expect(await abgleich(c, { "2027-01-01": 1, "2027-01-20": 5 })).toMatchObject({ start: "2027-01-01" })
+  })
+  it("verschiebt einen gesetzten Start nicht mehr nach vorn", async () => {
+    const c = await dazu("Bert")
+    await abgleich(c, { "2027-01-02": 1, "2027-01-03": 2 })
+    expect(await abgleich(c, { "2027-01-01": 1 })).toEqual({
+      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 1, "2027-01-03": 2 },
+    })
   })
   it("verlangt einen gültigen Code", async () => {
     await expect(abgleich("0000-0000-0000-0000")).rejects.toThrow("code_falsch")
@@ -91,6 +122,13 @@ describe("rangliste", () => {
     const a = await dazu("Anna")
     expect((await app<Zeile[]>("rangliste", a))[0].gruppe).toBe("januar")
   })
+  it("behält die Serie, wenn das Jahr geschafft ist", async () => {
+    const a = await dazu("Anna")
+    await db.exec(`update privat.personen set start = '2027-01-01';
+      insert into privat.tage select id, date '2027-01-01' + i, i + 1 from privat.personen, generate_series(0, 364) i`)
+    await heute("2028-01-05")
+    expect((await app<Zeile[]>("rangliste", a))[0].serie).toBe(365)
+  })
   it("ist ohne Code nicht zu sehen", async () => {
     await expect(app("rangliste", "x")).rejects.toThrow("code_falsch")
   })
@@ -117,7 +155,9 @@ it("die App kommt nur über die vier Funktionen an die Daten", async () => {
 
 it("lässt sich ein zweites Mal ausführen, ohne Daten zu verlieren", async () => {
   const c = await dazu("Bert")
-  await db.exec(SQL)
+  // Auch mit dem Platzhalter aus dem Projekt bleibt der echte Gruppencode gültig.
+  await db.exec(readFileSync("datenbank/schema.sql", "utf8"))
+  await dazu("Cleo")
   await heute("2027-01-03")
   expect((await abgleich(c)).name).toBe("Bert")
 })

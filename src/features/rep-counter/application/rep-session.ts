@@ -29,6 +29,8 @@ export type SessionDeps = {
 }
 
 const PERF_INTERVAL_MS = 500
+/** So viele Fehler in Folge, dann gilt die Erkennung als ausgefallen. */
+const MAX_FAILURES = 5
 
 /**
  * Drives detector → engine on each new video frame under the adaptive budget.
@@ -42,6 +44,7 @@ export class RepSession {
   private lastPerfAt: number
   private latest: Landmark[] | null = null
   private ended = false
+  private failures = 0
   private unsubscribeVisibility: () => void = () => {}
   private unsubscribeEnded: () => void = () => {}
   private readonly perf: PerfTracker
@@ -109,7 +112,16 @@ export class RepSession {
 
     this.lastVideoTime = video.currentTime
     const started = scheduler.now()
-    const landmarks = detector.detect(video, started)
+    let landmarks: Landmark[] | null
+    try {
+      landmarks = detector.detect(video, started)
+      this.failures = 0
+    } catch {
+      // Nach dem Zurückkommen in die App kann die Erkennung ausfallen.
+      if (++this.failures >= MAX_FAILURES) this.finish()
+      else this.schedule()
+      return
+    }
     const inferenceMs = scheduler.now() - started
     this.lastInferenceAt = started
     this.perf.recordInference(inferenceMs, started)

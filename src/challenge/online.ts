@@ -1,4 +1,4 @@
-import type { Datum, Stand } from "./tage"
+import type { Stand } from "./tage"
 
 /** Beides darf öffentlich sein: Die Datenbank erlaubt damit nur vier Funktionen. */
 const ADRESSE = "https://hsndipbpcktbjcotadth.supabase.co"
@@ -44,22 +44,33 @@ const FEHLER: Record<string, string> = {
   gruppe_falsch: "Der Gruppencode stimmt nicht. Öffne am besten noch mal den Einladungslink.",
   code_falsch: "Diesen Code kenne ich nicht. Prüfe, ob du dich vertippt hast.",
   voll: "Die Gruppe ist voll.",
+  zu_viele: "Gerade melden sich sehr viele an. Versuch es in einer Stunde noch mal.",
   kein_netz: "Keine Verbindung. Prüfe dein Internet und versuch es noch mal.",
 }
 export const fehlerText = (e: unknown) =>
   FEHLER[e instanceof Error ? e.message : ""] ?? "Das hat nicht geklappt. Versuch es gleich noch mal."
 
-export function verbinde(a: Stand, b: Stand): Stand {
-  const tage = { ...a.tage }
-  for (const [d, n] of Object.entries(b.tage)) tage[d] = Math.max(tage[d] ?? 0, n)
-  return { start: [a.start, b.start].filter((s) => s !== null).sort()[0] ?? null, tage }
+/** Das Konto gibt es nicht mehr, zum Beispiel auf einem anderen Handy gelöscht. */
+export const istWeg = (e: unknown) => e instanceof Error && e.message === "code_falsch"
+
+/** Persönlicher Code, 64 zufällige Bit. */
+export const neuerCode = () =>
+  Array.from(crypto.getRandomValues(new Uint16Array(4)), (n) => n.toString(16).padStart(4, "0"))
+    .join("-")
+    .toUpperCase()
+
+/** Der Start des Kontos gilt. Frühere Tage auf dem Handy würden sonst jedes Tagesziel verschieben. */
+export function verbinde(handy: Stand, konto: Stand): Stand {
+  const start = konto.start ?? handy.start
+  const tage = { ...konto.tage }
+  for (const [d, n] of Object.entries(handy.tage))
+    if (start && d >= start) tage[d] = Math.max(tage[d] ?? 0, n)
+  return { start, tage }
 }
 
-/** Schickt die letzten Tage und bekommt den gemeinsamen Stand zurück. */
-export async function abgleichen(code: string, stand: Stand, heute: Datum, holen?: Holen) {
-  const grenze = new Date(Date.parse(`${heute}T00:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10)
-  const neu = Object.fromEntries(Object.entries(stand.tage).filter(([d]) => d >= grenze))
-  return rufe<Stand & { name: string }>("abgleich", { code, neu }, holen)
+/** Schickt die Tage vom Handy und bekommt den gemeinsamen Stand zurück. */
+export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
+  return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
 }
 
 /** Der Gruppencode steht hinter # und wird deshalb beim Öffnen an keinen Server geschickt. */

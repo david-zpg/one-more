@@ -78,11 +78,12 @@ function setup(angles: number[], costMs = 5) {
   }
   const frames: SessionFrame[] = []
   const perf: PerfSample[] = []
+  let enden = 0
   const session = new RepSession(
     { source: makeSource(video), detector, scheduler, engine: new RepEngine(EXERCISES.squat) },
-    { onFrame: (f) => frames.push(f), onPerf: (s) => perf.push(s) }
+    { onFrame: (f) => frames.push(f), onPerf: (s) => perf.push(s), onEnded: () => enden++ }
   )
-  return { scheduler, detector, video, frames, perf, session }
+  return { scheduler, detector, video, frames, perf, session, ended: () => enden }
 }
 
 describe("RepSession", () => {
@@ -118,6 +119,29 @@ describe("RepSession", () => {
     video.currentTime = 0.16
     scheduler.tick(40)
     expect(detector.calls).toBe(2)
+  })
+
+  it("verzeiht einzelne Fehler der Erkennung, meldet sich aber bei einem Ausfall ab", () => {
+    const { scheduler, video, detector, frames, session, ended } = setup([170])
+    const detect = detector.detect
+    const bild = () => {
+      video.currentTime += 0.2
+      scheduler.tick(200)
+    }
+    session.start()
+    detector.detect = () => {
+      throw new Error("weg")
+    }
+    for (let i = 0; i < 4; i++) bild()
+    detector.detect = detect
+    bild()
+    expect(frames).toHaveLength(1)
+    expect(ended()).toBe(0)
+    detector.detect = () => {
+      throw new Error("weg")
+    }
+    for (let i = 0; i < 8; i++) bild()
+    expect(ended()).toBe(1)
   })
 
   it("pauses while the tab is hidden and does not infer", () => {
