@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Kopf } from "./logo"
-import { fehlerText, istWeg, neuerCode, rufe } from "./online"
+import { fehlerText, istWeg, meldeAn, neuerCode, registriere, rufe, setzePasswort } from "./online"
 import type { Konto } from "./online"
 
 export function Datenschutz() {
@@ -8,8 +8,8 @@ export function Datenschutz() {
     <details className="daten">
       <summary>Was wird gespeichert?</summary>
       <p>
-        Online gespeichert werden dein Spitzname, dein Starttag, deine Liegestütze je Satz mit
-        Uhrzeit und Dauer, frühere Versuche, deine Rekorde, deine Challenges und wen du heute anfeuerst. Dazu kommt, in welchen Gruppen du bist und was du unter „Feedback geben“ schreibst, mit Handytyp, Browser und App-Version. Alle, die mitmachen, sehen deinen Spitznamen, deine Serie,
+        Online gespeichert werden dein Benutzername, dein Passwort (verschlüsselt, niemand kann es lesen), dein Starttag, deine Liegestütze je Satz mit
+        Uhrzeit und Dauer, frühere Versuche, deine Rekorde, deine Challenges und wen du heute anfeuerst. Dazu kommt, in welchen Gruppen du bist und was du unter „Feedback geben“ schreibst, mit Handytyp, Browser und App-Version. Alle, die mitmachen, sehen deinen Benutzernamen, deine Serie,
         deine Zahlen für Tag, Woche, Monat und gesamt, deinen besten Satz, deine Ergebnisse in den Challenges und ob du heute schon fertig oder ausgeschieden bist und ob dir ein Tag gutgeschrieben wurde. Eine Gruppe und ihre Mitglieder sieht nur, wer selbst drin ist oder die Einladung hat. Deinen
         Zuruf sieht nur, wer ihn bekommt. Dein Feedback liest nur, wer sich um die App kümmert. Das Kamerabild bleibt immer auf deinem Handy.
       </p>
@@ -22,20 +22,56 @@ export function Datenschutz() {
   )
 }
 
+const Fehler = ({ text }: { text: string }) =>
+  text ? (
+    <p role="alert" className="fehler">
+      {text}
+    </p>
+  ) : null
+
+type PasswortProps = { name: string; wert: string; neu: boolean; onWert: (wert: string) => void }
+
+/** Mit „Anzeigen“ statt einem zweiten Feld zum Wiederholen. */
+function PasswortFeld({ name, wert, neu, onWert }: PasswortProps) {
+  const [sichtbar, setSichtbar] = useState(false)
+  return (
+    <div className="passwort">
+      <label>
+        {name}
+        <input
+          required
+          type={sichtbar ? "text" : "password"}
+          minLength={neu ? 8 : undefined}
+          autoComplete={neu ? "new-password" : "current-password"}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={wert}
+          onChange={(e) => onWert(e.target.value)}
+        />
+      </label>
+      <button type="button" className="neben" aria-pressed={sichtbar} aria-label={`${name} anzeigen`} onClick={() => setSichtbar(!sichtbar)}>
+        {sichtbar ? "Verbergen" : "Anzeigen"}
+      </button>
+      {neu && <small>Mindestens 8 Zeichen</small>}
+    </div>
+  )
+}
+
 type AnmeldenProps = {
-  gruppe: string
+  einladung: string
   vorStart: boolean
-  onKonto: (konto: Konto, neu: boolean) => void
+  onKonto: (konto: Konto) => void
   onSpaeter: () => void
 }
 
-export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps) {
-  const [mitCode, setMitCode] = useState(false)
+export function Anmelden({ einladung, vorStart, onKonto, onSpaeter }: AnmeldenProps) {
+  const [schonDabei, setSchonDabei] = useState(false)
   const [name, setName] = useState("")
-  const [gruppencode, setGruppencode] = useState(gruppe)
-  const [code, setCode] = useState("")
+  const [passwort, setPasswort] = useState("")
+  const [gruppe, setGruppe] = useState(einladung)
   // Bleibt bei einem neuen Versuch gleich: Kam nur die Antwort nicht an, ist das Konto schon da.
-  const [eigener] = useState(neuerCode)
+  const [code] = useState(neuerCode)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
 
@@ -45,16 +81,13 @@ export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps
     setLaeuft(true)
     setFehler("")
     try {
-      if (mitCode) {
-        const c = code.trim()
-        const { name: echt } = await rufe<{ name: string }>("abgleich", { code: c, neu: {} })
-        onKonto({ name: echt, code: c }, false)
-      } else {
-        await rufe("beitreten", { gruppe: gruppencode, spitzname: name, code: eigener })
-        onKonto({ name: name.trim().replace(/ +/g, " "), code: eigener }, true)
-      }
+      onKonto(await (schonDabei ? meldeAn(name, passwort, code) : registriere(name, passwort, code, gruppe)))
     } catch (f) {
-      setFehler(fehlerText(f))
+      // Eine abgelaufene Einladung soll niemanden aussperren.
+      if (f instanceof Error && f.message === "einladung_falsch") {
+        setGruppe("")
+        setFehler("Die Einladung in die Gruppe gilt nicht mehr. Tippe noch mal auf „Mitmachen“, dann bist du ohne die Gruppe dabei.")
+      } else setFehler(fehlerText(f))
       setLaeuft(false)
     }
   }
@@ -62,53 +95,52 @@ export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps
   return (
     <main className="blatt">
       <Kopf />
-      <h1>{mitCode ? "Mach da weiter, wo du warst" : "Jeden Tag ein Liegestütz mehr"}</h1>
-      <p>
-        {mitCode
-          ? "Gib den Code ein, den du beim Anmelden bekommen hast."
-          : `Tag 1 ist einer, Tag 365 sind 365. ${vorStart ? "Los geht es am 1. Januar." : "Dein Tag 1 beginnt mit deinem ersten Liegestütz."} Unter welchem Namen machst du mit?`}
-      </p>
+      <h1>{schonDabei ? "Mach da weiter, wo du warst" : "Jeden Tag ein Liegestütz mehr"}</h1>
+      {!schonDabei && (
+        <p>
+          Tag 1 ist einer, Tag 365 sind 365. {vorStart ? "Los geht es am 1. Januar." : "Dein Tag 1 beginnt mit deinem ersten Liegestütz."}
+        </p>
+      )}
       <form className="felder" onSubmit={los}>
-        {mitCode ? (
-          <label key="code">
-            Dein Code
-            <input required autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-          </label>
-        ) : (
-          <>
-            <label key="name">
-              Spitzname
-              <input required minLength={2} maxLength={20} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-            {!gruppe && (
-              <label key="gruppe">
-                Gruppencode aus der Einladung
-                <input required autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" value={gruppencode} onChange={(e) => setGruppencode(e.target.value)} />
-              </label>
-            )}
-          </>
-        )}
-        {fehler && (
-          <p role="alert" className="fehler">
-            {fehler}
-          </p>
-        )}
+        <label>
+          Benutzername
+          <input
+            required
+            minLength={2}
+            maxLength={20}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <PasswortFeld key={String(schonDabei)} name="Passwort" neu={!schonDabei} wert={passwort} onWert={setPasswort} />
+        <Fehler text={fehler} />
         <button className="haupt" disabled={laeuft}>
-          {laeuft ? "Einen Moment …" : mitCode ? "Weitermachen" : "Mitmachen"}
+          {laeuft ? "Einen Moment …" : schonDabei ? "Anmelden" : "Mitmachen"}
         </button>
       </form>
-      {!mitCode && <p className="leise">Mitmachen ab 18. Nimm nicht deinen vollen Namen.</p>}
+      <button
+        className="neben"
+        onClick={() => {
+          setSchonDabei(!schonDabei)
+          setFehler("")
+        }}
+      >
+        {schonDabei ? "Neues Konto erstellen" : "Ich habe schon ein Konto"}
+      </button>
+      {schonDabei ? (
+        <details className="daten">
+          <summary>Passwort vergessen?</summary>
+          <p>Frag die Person, die dich eingeladen hat. Wer sich um die App kümmert, kann dir ein neues Passwort geben.</p>
+        </details>
+      ) : (
+        <p className="leise">Mitmachen ab 18. Alle sehen deinen Benutzernamen, nimm also nicht deinen vollen Namen.</p>
+      )}
       <Datenschutz />
       <div className="unten">
-        <button
-          className="neben"
-          onClick={() => {
-            setMitCode(!mitCode)
-            setFehler("")
-          }}
-        >
-          {mitCode ? "Neu anmelden" : "Ich habe schon einen Code"}
-        </button>
         <button className="neben" onClick={onSpaeter}>
           Erst mal nur ausprobieren
         </button>
@@ -117,50 +149,70 @@ export function Anmelden({ gruppe, vorStart, onKonto, onSpaeter }: AnmeldenProps
   )
 }
 
-function Code({ code }: { code: string }) {
-  const [kopiert, setKopiert] = useState(false)
-  return (
-    <>
-      <output className="code">{code}</output>
-      <button
-        className="neben"
-        onClick={() =>
-          navigator.clipboard?.writeText(code).then(
-            () => setKopiert(true),
-            () => {}
-          )
-        }
-      >
-        {kopiert ? "Kopiert" : "Code kopieren"}
-      </button>
-    </>
-  )
+type PasswortSetzenProps = {
+  konto: Konto
+  /** Konten aus der Testphase haben noch keins. */
+  hatSchon: boolean
+  onFertig: () => void
+  onZurueck: () => void
 }
 
-export function NeuerCode({ konto, onWeiter }: { konto: Konto; onWeiter: () => void }) {
+export function PasswortSetzen({ konto, hatSchon, onFertig, onZurueck }: PasswortSetzenProps) {
+  const [alt, setAlt] = useState("")
+  const [neu, setNeu] = useState("")
+  const [laeuft, setLaeuft] = useState(false)
+  const [fehler, setFehler] = useState("")
   return (
     <main className="blatt">
-      <Kopf />
-      <h1>Du bist dabei, {konto.name}</h1>
+      <h1>{hatSchon ? "Passwort ändern" : "Leg dein Passwort fest"}</h1>
       <p>
-        Das ist dein persönlicher Code. Speichere ihn, zum Beispiel als Bildschirmfoto. Nur damit
-        kannst du auf einem anderen Handy weitermachen.
+        {hatSchon
+          ? "Danach sind alle anderen Handys abgemeldet."
+          : `Ab jetzt meldest du dich mit „${konto.name}“ und deinem Passwort an, auch auf einem neuen Handy.`}
       </p>
-      <Code code={konto.code} />
-      <p className="leise">Zeig ihn niemandem. Wer ihn hat, kann dein Konto benutzen.</p>
+      <form
+        className="felder"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (laeuft) return
+          setLaeuft(true)
+          setFehler("")
+          try {
+            await setzePasswort(konto.code, alt, neu)
+            onFertig()
+          } catch (f) {
+            setFehler(f instanceof Error && f.message === "anmeldung_falsch" ? "Das bisherige Passwort stimmt nicht." : fehlerText(f))
+            setLaeuft(false)
+          }
+        }}
+      >
+        {/* Damit der Passwort-Speicher des Handys den Namen dazu kennt. */}
+        <input hidden readOnly autoComplete="username" value={konto.name} />
+        {hatSchon && <PasswortFeld name="Bisheriges Passwort" neu={false} wert={alt} onWert={setAlt} />}
+        <PasswortFeld name="Neues Passwort" neu wert={neu} onWert={setNeu} />
+        <Fehler text={fehler} />
+        <button className="haupt" disabled={laeuft}>
+          {laeuft ? "Einen Moment …" : "Passwort speichern"}
+        </button>
+      </form>
       <div className="unten">
-        <button className="haupt" onClick={onWeiter}>
-          Code ist gespeichert
+        <button className="neben" onClick={onZurueck}>
+          {hatSchon ? "Zurück" : "Später"}
         </button>
       </div>
     </main>
   )
 }
 
-type KontoProps = { konto: Konto; online: "offen" | "ok" | "fehler" | "weg"; onWeg: () => void }
+type KontoProps = {
+  konto: Konto
+  online: "offen" | "ok" | "fehler" | "weg"
+  hatPasswort: boolean
+  onPasswort: () => void
+  onWeg: () => void
+}
 
-export function KontoBereich({ konto, online, onWeg }: KontoProps) {
-  const [zeigen, setZeigen] = useState(false)
+export function KontoBereich({ konto, online, hatPasswort, onPasswort, onWeg }: KontoProps) {
   const [frage, setFrage] = useState<"abmelden" | "loeschen" | null>(null)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
@@ -182,10 +234,10 @@ export function KontoBereich({ konto, online, onWeg }: KontoProps) {
   if (online === "weg")
     return (
       <section className="konto">
-        <h2>Dieses Konto gibt es nicht mehr</h2>
-        <p>{konto.name} wurde gelöscht, vielleicht auf einem anderen Handy.</p>
+        <h2>Du bist auf diesem Handy abgemeldet</h2>
+        <p>Das Passwort von {konto.name} wurde geändert oder das Konto gelöscht.</p>
         <button className="haupt" onClick={onWeg}>
-          Von diesem Handy entfernen
+          Neu anmelden
         </button>
       </section>
     )
@@ -193,21 +245,19 @@ export function KontoBereich({ konto, online, onWeg }: KontoProps) {
   return (
     <section className="konto">
       <h2>Angemeldet als {konto.name}</h2>
-      {zeigen ? (
-        <Code code={konto.code} />
-      ) : (
-        <button className="neben" onClick={() => setZeigen(true)}>
-          Meinen Code anzeigen
-        </button>
-      )}
+      <button className="neben" onClick={onPasswort}>
+        {hatPasswort ? "Passwort ändern" : "Passwort festlegen"}
+      </button>
       {frage ? (
         <div className="frage">
           <p>
             {frage === "loeschen"
               ? "Konto und alle Liegestütze endgültig löschen? Das lässt sich nicht rückgängig machen."
-              : online === "ok"
-                ? "Hast du deinen Code gespeichert? Ohne ihn kommst du nicht wieder in dein Konto."
-                : "Dein Stand ist noch nicht online gespeichert. Wenn du dich jetzt abmeldest, geht das Letzte verloren."}
+              : online !== "ok"
+                ? "Dein Stand ist noch nicht online gespeichert. Wenn du dich jetzt abmeldest, geht das Letzte verloren."
+                : hatPasswort
+                  ? "Zum Weitermachen brauchst du deinen Benutzernamen und dein Passwort."
+                  : "Du hast noch kein Passwort. Ohne kommst du nicht wieder in dein Konto."}
           </p>
           <button
             className="gefahr"
@@ -230,11 +280,7 @@ export function KontoBereich({ konto, online, onWeg }: KontoProps) {
           </button>
         </>
       )}
-      {fehler && (
-        <p role="alert" className="fehler">
-          {fehler}
-        </p>
-      )}
+      <Fehler text={fehler} />
       <Datenschutz />
     </section>
   )

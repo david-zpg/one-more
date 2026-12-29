@@ -330,3 +330,9 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 .skizze .stufe { fill: var(--ja); }
 .skizze .luecke { fill: none; stroke: var(--ja); stroke-width: 3; stroke-dasharray: 6 5; }
 .skizze text.auf { fill: var(--grund); }
+
+/* Passwort: „Anzeigen“ sitzt im Feld. */
+.passwort { position: relative; display: grid; gap: 6px; }
+.passwort input { padding-right: 112px; }
+.passwort .neben { position: absolute; right: 4px; top: calc(1.5em + 6px); height: 58px; padding: 0 12px; }
+.passwort small { color: var(--leise); }

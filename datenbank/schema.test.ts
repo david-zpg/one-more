@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { PGlite } from "@electric-sql/pglite"
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto"
 import { beforeEach, describe, expect, it } from "vitest"
 
 const SQL = readFileSync("datenbank/schema.sql", "utf8").replaceAll("HIER_GRUPPENCODE", "TESTGRUPPE")
@@ -28,7 +29,7 @@ const dazu = async (name: string, code = neuerCode()) => {
 const abgleich = (code: string, tage: object = {}) => app<Stand>("abgleich", code, JSON.stringify(tage))
 
 beforeEach(async () => {
-  db = new PGlite()
+  db = new PGlite({ extensions: { pgcrypto } })
   await db.exec("create role anon; create role authenticated;")
   await db.exec(SQL)
   await heute("2027-01-03")
@@ -37,7 +38,7 @@ beforeEach(async () => {
 describe("beitreten", () => {
   it("nimmt den Code vom Handy an, mit dem man seinen Stand bekommt", async () => {
     const code = await dazu("  Frau  Planke ")
-    expect(await abgleich(code)).toEqual({ name: "Frau Planke", start: null, tage: {}, versuche: [], gutschriften: [] })
+    expect(await abgleich(code)).toEqual({ name: "Frau Planke", passwort: false, start: null, tage: {}, versuche: [], gutschriften: [] })
     expect((await abgleich(code.toLowerCase().replace(/(.{4})/g, "$1-"))).name).toBe("Frau Planke")
   })
   it("vergibt jeden Namen nur einmal, auch bei anderer Schreibweise", async () => {
@@ -72,7 +73,7 @@ describe("abgleich", () => {
     const c = await dazu("Bert")
     await abgleich(c, { "2027-01-02": 5, "2027-01-03": 1 })
     expect(await abgleich(c, { "2027-01-02": 2, "2027-01-03": 4 })).toEqual({
-      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 5, "2027-01-03": 4 }, versuche: [], gutschriften: [],
+      name: "Bert", passwort: false, start: "2027-01-02", tage: { "2027-01-02": 5, "2027-01-03": 4 }, versuche: [], gutschriften: [],
     })
   })
   it("ignoriert unmögliche Angaben", async () => {
@@ -92,7 +93,7 @@ describe("abgleich", () => {
     const c = await dazu("Bert")
     await abgleich(c, { "2027-01-02": 1, "2027-01-03": 2 })
     expect(await abgleich(c, { "2027-01-01": 1 })).toEqual({
-      name: "Bert", start: "2027-01-02", tage: { "2027-01-02": 1, "2027-01-03": 2 }, versuche: [], gutschriften: [],
+      name: "Bert", passwort: false, start: "2027-01-02", tage: { "2027-01-02": 1, "2027-01-03": 2 }, versuche: [], gutschriften: [],
     })
   })
   it("verlangt einen gültigen Code", async () => {

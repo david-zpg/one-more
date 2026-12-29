@@ -29,7 +29,7 @@ import type { GruppenAktion } from "./gruppen-seite"
 import { Heute } from "./heute"
 import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
-import { Anmelden, KontoBereich, NeuerCode } from "./konto"
+import { Anmelden, KontoBereich, PasswortSetzen } from "./konto"
 import { Kopf } from "./logo"
 import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeFeedback, holeGruppen, holeGutschriften, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
@@ -41,6 +41,8 @@ import type { Training } from "./statistik"
 import { Statistik } from "./statistik-ansicht"
 import { beispiel, datumBerlin, lade, lage, LEER, neuStart, plusEins, stufeGeschafft } from "./tage"
 import type { Datum } from "./tage"
+import { VerwaltungSeite } from "./verwaltung-seite"
+import type { VerwaltungStand } from "./verwaltung-seite"
 import { fortschritt, plusTage, zustand } from "./wettbewerbe"
 import type { Wettbewerb } from "./wettbewerbe"
 
@@ -137,6 +139,11 @@ const BEISPIEL_GUT: GutPerson[] = BEISPIEL
     ]
   : []
 
+const BEISPIEL_LEUTE: VerwaltungStand = {
+  offen: true,
+  leute: BEISPIEL ? ["Du", "Eisenbert", "Frau Planke", "Kniefrei"].map((name, i) => ({ name, ich: !i, seit: "2026-12-30T18:00:00Z", gesamt: 276 - i * 12 })) : [],
+}
+
 const lies = (schluessel: string) => {
   try {
     return localStorage.getItem(schluessel)
@@ -216,7 +223,7 @@ export function App() {
   const [gruppen, setGruppen] = useState(BEISPIEL_GRUPPEN)
   /** Bleibt null, solange der Online-Speicher noch kein Feedback kennt. */
   const [feedback, setFeedback] = useState(BEISPIEL_FEEDBACK)
-  const [unterseite, setUnterseite] = useState<"feedback" | "postfach" | "gutschrift" | null>(null)
+  const [unterseite, setUnterseite] = useState<"feedback" | "postfach" | "gutschrift" | "verwaltung" | null>(null)
   const [auswahl, setAuswahl] = useState<string | null>(null)
   /** Einladung aus der Adresse, bis sie beantwortet ist. */
   const [einladung, setEinladung] = useState(() => gruppeAusAdresse(location.hash))
@@ -227,8 +234,11 @@ export function App() {
   const frames = useRef<Frame[]>([])
 
   const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
-  const [neu, setNeu] = useState(false)
-  const [anmelden, setAnmelden] = useState(!konto && !BEISPIEL)
+  /** false: Konto aus der Testphase ohne Passwort. */
+  const [hatPasswort, setHatPasswort] = useState(FRAGE !== "passwort")
+  const [passwortOffen, setPasswortOffen] = useState(BEISPIEL && FRAGE === "passwort")
+  const passwortGefragt = useRef(false)
+  const [anmelden, setAnmelden] = useState(BEISPIEL ? FRAGE === "anmelden" : !konto)
   /** Beim allerersten Öffnen, später über „Mein Jahr“. */
   const [einfuehrung, setEinfuehrung] = useState(() => (BEISPIEL ? FRAGE === "einfuehrung" : !konto && ladeText(EINFUEHRUNG) !== "ja"))
   const [online, setOnline] = useState<"offen" | "ok" | "fehler" | "weg">("offen")
@@ -271,10 +281,17 @@ export function App() {
         if (codeJetzt.current !== code) return
         setSaetze((s) => ohneGesendete(s, offen))
       }
-      const { start, tage, versuche, gutschriften } = await abgleichen(code, standJetzt.current)
+      const { name, passwort, start, tage, versuche, gutschriften } = await abgleichen(code, standJetzt.current)
       // Inzwischen abgemeldet oder gelöscht: Die Antwort gehört nicht mehr hierher.
       if (codeJetzt.current !== code) return
       setStand((s) => verbinde(s, { start, tage, versuche, gutschriften }))
+      // Die Verwaltung kann einen Namen ändern.
+      setKonto((k) => (k && k.name !== name ? { ...k, name } : k))
+      setHatPasswort(passwort !== false)
+      if (passwort === false && !passwortGefragt.current) {
+        passwortGefragt.current = true
+        setPasswortOffen(true)
+      }
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
@@ -485,18 +502,29 @@ export function App() {
   if (anmelden)
     return (
       <Anmelden
-        gruppe={gruppeAusAdresse(location.hash)}
+        einladung={einladung}
         vorStart={l.phase === "vorher"}
-        onKonto={(k, istNeu) => {
+        onKonto={(k) => {
           setKonto(k)
-          setNeu(istNeu)
           setAnmelden(false)
         }}
         onSpaeter={() => setAnmelden(false)}
       />
     )
-  if (konto && neu) return <NeuerCode konto={konto} onWeiter={() => setNeu(false)} />
-  if (konto && frage && !aufbau && !ergebnis && feier === null)
+  const frei = !aufbau && !ergebnis && feier === null
+  if (passwortOffen && frei && (konto || BEISPIEL))
+    return (
+      <PasswortSetzen
+        konto={konto ?? { name: "Du", code: "" }}
+        hatSchon={hatPasswort}
+        onFertig={() => {
+          setHatPasswort(true)
+          setPasswortOffen(false)
+        }}
+        onZurueck={() => setPasswortOffen(false)}
+      />
+    )
+  if (konto && frage && frei)
     return (
       <EinladungFrage
         info={frage}
@@ -740,6 +768,18 @@ export function App() {
           onZurueck={() => setUnterseite(null)}
         />
       )}
+      {reiter === "Mein Jahr" && unterseite === "verwaltung" && (
+        <VerwaltungSeite
+          laden={() => (code ? rufe<VerwaltungStand>("verwaltung", { code }) : Promise.resolve(BEISPIEL_LEUTE))}
+          onAktion={async ({ fn, ...angaben }) => {
+            if (!code) return null
+            const neu = await rufe<string | null>(fn, { code, ...angaben })
+            void abgleich()
+            return neu
+          }}
+          onZurueck={() => setUnterseite(null)}
+        />
+      )}
       {reiter === "Mein Jahr" && !unterseite && (
         <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
           {inhalt && (
@@ -767,6 +807,11 @@ export function App() {
                   Tag gutschreiben
                 </button>
               )}
+              {feedback.postfach && (
+                <button className="neben" onClick={() => setUnterseite("verwaltung")}>
+                  Konten verwalten
+                </button>
+              )}
             </section>
           )}
           {konto ? (
@@ -780,6 +825,8 @@ export function App() {
               <KontoBereich
                 konto={konto}
                 online={online}
+                hatPasswort={hatPasswort}
+                onPasswort={() => setPasswortOffen(true)}
                 onWeg={() => {
                   setStand(LEER)
                   setBest({})
@@ -794,6 +841,8 @@ export function App() {
                   setFrage(null)
                   setTraining({})
                   setKonto(null)
+                  setHatPasswort(true)
+                  passwortGefragt.current = false
                   setOnline("offen")
                   setReiter("Heute")
                   setAnmelden(true)

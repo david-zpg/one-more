@@ -42,7 +42,7 @@ export function Challenges(props: Props) {
         </>
       ) : (
         <>
-          <p>Such dir einen Spitznamen aus, dann kannst du gegen die anderen antreten.</p>
+          <p>Leg ein Konto an, dann kannst du gegen die anderen antreten.</p>
           <button className="haupt" onClick={onAnmelden}>
             Anmelden
           </button>

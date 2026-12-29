@@ -55,11 +55,15 @@ export async function rufe<T>(funktion: string, angaben: object, holen: Holen = 
 }
 
 const FEHLER: Record<string, string> = {
-  name_vergeben: "Den Spitznamen gibt es schon. Nimm einen anderen.",
-  name_ungueltig: "Der Spitzname braucht 2 bis 20 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, Punkt und Striche.",
-  gruppe_falsch: "Der Gruppencode stimmt nicht. Öffne am besten noch mal den Einladungslink.",
-  code_falsch: "Diesen Code kenne ich nicht. Prüfe, ob du dich vertippt hast.",
-  voll: "Die Gruppe ist voll.",
+  name_vergeben: "Den Benutzernamen gibt es schon. Nimm einen anderen.",
+  name_unerlaubt: "Dieser Name geht hier nicht. Nimm einen anderen.",
+  passwort_ungueltig: "Das Passwort braucht mindestens 8 Zeichen und darf nicht länger als etwa 70 sein.",
+  anmeldung_falsch: "Benutzername oder Passwort stimmt nicht.",
+  zu_oft: "Das war zu oft falsch. Warte eine Viertelstunde und versuch es dann noch mal.",
+  anmeldung_zu: "Neue Anmeldungen sind gerade geschlossen. Wer schon ein Konto hat, kommt weiter rein.",
+  name_ungueltig: "Der Benutzername braucht 2 bis 20 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, Punkt und Striche.",
+  code_falsch: "Du bist auf diesem Handy abgemeldet. Melde dich unter „Mein Jahr“ neu an.",
+  voll: "Es sind schon 1.000 Leute dabei, mehr geht gerade nicht.",
   angaben_falsch: "Prüfe deine Angaben. Im Namen gehen nur Buchstaben, Ziffern und einfache Satzzeichen.",
   zu_viele_challenges: "Du hast schon zehn laufende Challenges erstellt. Warte, bis eine beendet ist.",
   challenge_weg: "Diese Challenge gibt es nicht mehr.",
@@ -88,14 +92,36 @@ export const gesamtSumme = (alle: Zeile[]) =>
 export const gruppenziel = (summe: number) =>
   ZIELE.find((z) => z > summe) ?? (Math.floor(summe / 1_000_000) + 1) * 1_000_000
 
-/** Das Konto gibt es nicht mehr, zum Beispiel auf einem anderen Handy gelöscht. */
+/** Dieses Handy ist abgemeldet: Konto gelöscht oder Passwort geändert. */
 export const istWeg = (e: unknown) => e instanceof Error && e.message === "code_falsch"
 
-/** Persönlicher Code, 64 zufällige Bit. */
+/** Zugang dieses Handys, 64 zufällige Bit. Er ersetzt nach dem Anmelden das Passwort, das nirgends gespeichert wird. */
 export const neuerCode = () =>
   Array.from(crypto.getRandomValues(new Uint16Array(4)), (n) => n.toString(16).padStart(4, "0"))
     .join("-")
     .toUpperCase()
+
+/** Falsche Passwörter meldet die Datenbank als Antwort, damit sie die Versuche mitzählen kann. */
+async function mitPasswort<T>(funktion: string, angaben: object, holen?: Holen) {
+  const r = await rufe<T & { fehler?: string }>(funktion, angaben, holen)
+  if (r?.fehler) throw new Error(r.fehler)
+  return r
+}
+
+export async function registriere(benutzer: string, passwort: string, code: string, einladung: string, holen?: Holen): Promise<Konto> {
+  const name = benutzer.trim().replace(/ +/g, " ")
+  await rufe("registrieren", { benutzer: name, passwort, code, einladung }, holen)
+  return { name, code }
+}
+
+export async function meldeAn(benutzer: string, passwort: string, code: string, holen?: Holen): Promise<Konto> {
+  const { name } = await mitPasswort<{ name: string }>("anmelden", { benutzer, passwort, code }, holen)
+  return { name, code }
+}
+
+export async function setzePasswort(code: string, alt: string, neu: string, holen?: Holen): Promise<void> {
+  await mitPasswort("passwort_setzen", { code, alt, neu }, holen)
+}
 
 /** Der Start des Kontos gilt. Frühere Tage auf dem Handy würden sonst jedes Tagesziel verschieben. */
 export function verbinde(handy: Stand, konto: Stand): Stand {
@@ -113,7 +139,7 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
 
 /** Schickt die Tage vom Handy und bekommt den gemeinsamen Stand zurück. */
 export async function abgleichen(code: string, stand: Stand, holen?: Holen) {
-  return rufe<Stand & { name: string }>("abgleich", { code, neu: stand.tage }, holen)
+  return rufe<Stand & { name: string; passwort?: boolean }>("abgleich", { code, neu: stand.tage }, holen)
 }
 
 export const holeTraining = (code: string) => rufe<Training>("training", { code })
@@ -153,7 +179,7 @@ export function zurufText(z: Zurufe["bekommen"]) {
   return `${text} ${z.length > 1 ? "feuern" : "feuert"} dich an.`
 }
 
-/** Der Gruppencode steht hinter # und wird deshalb beim Öffnen an keinen Server geschickt. */
+/** Die Einladung steht hinter # und wird deshalb beim Öffnen an keinen Server geschickt. */
 export const gruppeAusAdresse = (hash: string) =>
   new URLSearchParams(hash.replace(/^#/, "")).get("gruppe") ?? ""
 

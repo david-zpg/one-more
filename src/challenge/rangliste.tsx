@@ -84,7 +84,7 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, sorten, o
     return (
       <main className="seite">
         <h1>Rangliste</h1>
-        <p>Such dir einen Spitznamen aus, dann siehst du, wer noch mitmacht.</p>
+        <p>Leg ein Konto an, dann siehst du, wer noch mitmacht.</p>
         <button className="haupt" onClick={onAnmelden}>
           Mitmachen
         </button>

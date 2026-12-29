@@ -5,7 +5,12 @@
 create schema if not exists privat;
 revoke all on schema privat from public;
 
+-- Für die Passwörter. Bei Supabase ist das schon da.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
 create table if not exists privat.einstellungen (gruppencode_hash text not null);
+alter table privat.einstellungen add column if not exists anmeldung_offen boolean not null default true;
 create table if not exists privat.personen (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -14,6 +19,18 @@ create table if not exists privat.personen (
   angelegt timestamptz not null default now()
 );
 create unique index if not exists personen_name on privat.personen (lower(name));
+-- Konten aus der Testphase haben noch keins.
+alter table privat.personen add column if not exists passwort text;
+-- Jedes Handy bekommt beim Anmelden einen eigenen Zugang.
+create table if not exists privat.zugaenge (
+  code_hash text primary key,
+  person uuid not null references privat.personen on delete cascade,
+  seit timestamptz not null default clock_timestamp()
+);
+create index if not exists zugaenge_person on privat.zugaenge (person);
+create table if not exists privat.fehlversuche (name text not null, wann timestamptz not null default now());
+alter table privat.zugaenge enable row level security;
+alter table privat.fehlversuche enable row level security;
 create table if not exists privat.tage (
   person uuid not null references privat.personen on delete cascade,
   datum date not null,
@@ -130,6 +147,7 @@ language plpgsql stable set search_path = '' as $$
 declare wer uuid;
 begin
   select id into wer from privat.personen where code_hash = privat.hash(code);
+  if wer is null then select person into wer from privat.zugaenge where code_hash = privat.hash(code); end if;
   if wer is null then raise exception 'code_falsch'; end if;
   return wer;
 end $$;
@@ -196,12 +214,137 @@ begin
   end if;
 end $$;
 
--- Der Code entsteht auf dem Handy. Geht die Antwort verloren, darf es mit demselben Code noch mal fragen.
+-- Fängt das Gröbste ab, den Rest entfernt die Verwaltung.
+create or replace function privat.unerlaubt(n text) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare
+  -- Ziffern als Buchstaben lesen und lange Wiederholungen kürzen.
+  t text := regexp_replace(translate(lower(n), '013457', 'oieast'), '(.)\1{2,}', '\1', 'g');
+  alles text := regexp_replace(t, '[^[:alpha:]äöüß]', '', 'g');
+begin
+  return alles ~ '(hitler|siegheil|holocaust|hurensohn|wichser|fotze|schlampe|missgeburt|arschloch|schwuchtel|kanake|nigger|nigga|faggot|fuck|bitch|vergewaltig|porno|kinderfick)'
+    or alles in ('onemore', 'onemoreteam')
+    or exists (select 1 from regexp_split_to_table(t, '[^[:alpha:]äöüß]+') w where w in
+      ('arsch', 'nazi', 'nazis', 'hure', 'nutte', 'fick', 'ficken', 'ficker', 'penis', 'neger', 'spast', 'sex',
+       'admin', 'administrator', 'moderator', 'support'));
+end $$;
+
+create or replace function privat.name_pruefen(roh text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare n text := btrim(regexp_replace(coalesce(roh, ''), ' +', ' ', 'g'));
+begin
+  if n !~ '^[[:alnum:]äöüÄÖÜß ._-]{2,20}$' then raise exception 'name_ungueltig'; end if;
+  if privat.unerlaubt(n) then raise exception 'name_unerlaubt'; end if;
+  return n;
+end $$;
+
+create or replace function privat.platz_pruefen() returns void
+language plpgsql stable set search_path = '' as $$
+begin
+  if exists (select 1 from privat.einstellungen where not anmeldung_offen) then raise exception 'anmeldung_zu'; end if;
+  if (select count(*) from privat.personen) >= 1000 then raise exception 'voll'; end if;
+  if (select count(*) from privat.personen where angelegt > now() - interval '1 hour') >= 100 then
+    raise exception 'zu_viele';
+  end if;
+end $$;
+
+-- Mehr als 72 Bytes wertet die Verschlüsselung nicht aus.
+create or replace function privat.verschluesselt(passwort text) returns text
+language plpgsql volatile set search_path = '' as $$
+begin
+  if (length(passwort) >= 8 and octet_length(passwort) <= 72) is not true then raise exception 'passwort_ungueltig'; end if;
+  return extensions.crypt(passwort, extensions.gen_salt('bf', 10));
+end $$;
+
+-- Liefert den Fehler oder null. Kein „raise“, sonst ginge der gemerkte Fehlversuch wieder verloren.
+create or replace function privat.passwort_fehler(wessen text, gespeichert text, passwort text) returns text
+language plpgsql volatile set search_path = '' as $$
+declare k text := left(lower(coalesce(wessen, '')), 40);
+begin
+  perform pg_advisory_xact_lock(hashtextextended(k, 0));
+  delete from privat.fehlversuche where wann < now() - interval '15 minutes';
+  if (select count(*) from privat.fehlversuche f where f.name = k) >= 10 then return 'zu_oft'; end if;
+  if octet_length(passwort) <= 72 and extensions.crypt(passwort, gespeichert) = gespeichert then
+    delete from privat.fehlversuche f where f.name = k;
+    return null;
+  end if;
+  insert into privat.fehlversuche (name) values (k);
+  return 'anmeldung_falsch';
+end $$;
+
+-- Neues Konto. „code“ ist der Zugang dieses Handys, er entsteht dort und wird nie angezeigt.
+create or replace function public.registrieren(benutzer text, passwort text, code text, einladung text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  n text := privat.name_pruefen(benutzer);
+  w text := privat.verschluesselt($2);
+  h text := privat.hash(code);
+  g uuid := privat.gruppe_zu(einladung);
+  p uuid;
+begin
+  if length(regexp_replace(coalesce(code, ''), '[^0-9A-Za-z]', '', 'g')) < 16 then raise exception 'code_falsch'; end if;
+  -- In alten Links steht noch der allgemeine Code. Er wird nicht mehr gebraucht, stört aber nicht.
+  if g is null and btrim(coalesce(einladung, '')) <> ''
+    and not exists (select 1 from privat.einstellungen where gruppencode_hash = privat.hash(einladung)) then
+    raise exception 'einladung_falsch';
+  end if;
+  begin
+    -- Kam beim ersten Versuch nur die Antwort nicht an, ist das Konto schon da.
+    update privat.personen x set name = n, passwort = w
+      where x.code_hash = h and x.angelegt > now() - interval '1 hour' returning x.id into p;
+    if p is null then
+      if exists (select 1 from privat.personen x where x.code_hash = h) then raise exception 'code_falsch'; end if;
+      perform privat.platz_pruefen();
+      insert into privat.personen (name, code_hash, passwort) values (n, h, w) returning id into p;
+    end if;
+    if g is not null then perform privat.aufnehmen(g, p); end if;
+  exception when unique_violation then raise exception 'name_vergeben';
+  end;
+end $$;
+
+create or replace function public.anmelden(benutzer text, passwort text, code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  n text := btrim(regexp_replace(coalesce(benutzer, ''), ' +', ' ', 'g'));
+  x privat.personen;
+  f text;
+begin
+  if length(regexp_replace(coalesce(code, ''), '[^0-9A-Za-z]', '', 'g')) < 16 then raise exception 'code_falsch'; end if;
+  select * into x from privat.personen y where lower(y.name) = lower(n);
+  f := privat.passwort_fehler(n, x.passwort, $2);
+  if f is not null then return jsonb_build_object('fehler', f); end if;
+  insert into privat.zugaenge (code_hash, person) values (privat.hash(code), x.id) on conflict do nothing;
+  delete from privat.zugaenge z where z.person = x.id and z.code_hash not in
+    (select y.code_hash from privat.zugaenge y where y.person = x.id order by y.seit desc limit 10);
+  return jsonb_build_object('name', x.name);
+end $$;
+
+-- Danach sind alle anderen Handys abgemeldet.
+create or replace function public.passwort_setzen(code text, alt text, neu text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  h text := privat.hash(code);
+  x privat.personen;
+  f text;
+  w text := privat.verschluesselt(neu);
+begin
+  select * into x from privat.personen where id = privat.wer(code) for update;
+  if x.passwort is not null then
+    f := privat.passwort_fehler(x.name, x.passwort, alt);
+    if f is not null then return jsonb_build_object('fehler', f); end if;
+  end if;
+  update privat.personen set passwort = w,
+    code_hash = case when code_hash = h then h else privat.hash(gen_random_uuid()::text) end where id = x.id;
+  delete from privat.zugaenge where person = x.id and code_hash <> h;
+  return '{}'::jsonb;
+end $$;
+
+-- Nur für alte, noch offene Fassungen der App. Der Code entsteht auf dem Handy. Geht die Antwort verloren, darf es mit demselben Code noch mal fragen.
 drop function if exists public.beitreten(text, text);
 create or replace function public.beitreten(gruppe text, spitzname text, code text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
-  n text := btrim(regexp_replace(coalesce(spitzname, ''), ' +', ' ', 'g'));
+  n text;
   h text := privat.hash(code);
   g uuid := privat.gruppe_zu(gruppe);
   p uuid;
@@ -210,7 +353,7 @@ begin
   if g is null and not exists (select 1 from privat.einstellungen where gruppencode_hash = privat.hash(gruppe)) then
     raise exception 'gruppe_falsch';
   end if;
-  if n !~ '^[[:alnum:]äöüÄÖÜß ._-]{2,20}$' then raise exception 'name_ungueltig'; end if;
+  n := privat.name_pruefen(spitzname);
   if length(regexp_replace(coalesce(code, ''), '[^0-9A-Za-z]', '', 'g')) < 16 then raise exception 'code_falsch'; end if;
   begin
     update privat.personen set name = n where code_hash = h returning id into p;
@@ -218,10 +361,7 @@ begin
       if g is not null then perform privat.aufnehmen(g, p); end if;
       return;
     end if;
-    if (select count(*) from privat.personen) >= 1000 then raise exception 'voll'; end if;
-    if (select count(*) from privat.personen where angelegt > now() - interval '1 hour') >= 100 then
-      raise exception 'zu_viele';
-    end if;
+    perform privat.platz_pruefen();
     insert into privat.personen (name, code_hash) values (n, h) returning id into p;
     if g is not null then perform privat.aufnehmen(g, p); end if;
   exception when unique_violation then raise exception 'name_vergeben';
@@ -248,7 +388,7 @@ begin
   end loop;
   update privat.personen set start = coalesce(start, (select min(datum) from privat.tage where person = p)) where id = p;
   return (
-    select jsonb_build_object('name', x.name, 'start', x.start, 'tage',
+    select jsonb_build_object('name', x.name, 'passwort', x.passwort is not null, 'start', x.start, 'tage',
       coalesce((select jsonb_object_agg(datum, anzahl) from privat.tage where person = p), '{}'::jsonb),
       'versuche', coalesce((select jsonb_agg(jsonb_build_object('start', v.start, 'aus', v.aus) order by v.start) from privat.versuche v where v.person = p), '[]'::jsonb),
       'gutschriften', coalesce((select jsonb_agg(g.datum order by g.datum) from privat.gutschriften g where g.person = p), '[]'::jsonb))
@@ -398,6 +538,7 @@ begin
     and z between 1 and 1000000 and pl between 0 and 100 and (a <> 'taeglich' or z <= 1000)
     and s >= greatest(privat.heute(), date '2027-01-01') and s <= privat.heute() + 366 and t between 1 and 366
     and (m is null or m between 2 and 1000)) is not true then raise exception 'angaben_falsch'; end if;
+  if privat.unerlaubt(n) then raise exception 'name_unerlaubt'; end if;
   if exists (select 1 from privat.wettbewerbe where id = i and von = p) then return; end if;
   if (select count(*) from privat.wettbewerbe where von = p and ende >= privat.heute()) >= 10 then raise exception 'zu_viele_challenges'; end if;
   begin
@@ -486,6 +627,7 @@ language plpgsql immutable set search_path = '' as $$
 declare n text := btrim(regexp_replace(name, ' +', ' ', 'g'));
 begin
   if (n ~ '^[[:alnum:]äöüÄÖÜß !?&+.,:_-]{2,30}$') is not true then raise exception 'angaben_falsch'; end if;
+  if privat.unerlaubt(n) then raise exception 'name_unerlaubt'; end if;
   return n;
 end $$;
 
@@ -748,6 +890,51 @@ begin
   end if;
 end $$;
 
+create or replace function public.verwaltung(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  perform privat.nur_postfach(p);
+  return jsonb_build_object(
+    'offen', not exists (select 1 from privat.einstellungen where not anmeldung_offen),
+    'leute', (select coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'ich', x.id = p, 'seit', x.angelegt,
+      'gesamt', coalesce((select sum(t.anzahl) from privat.tage t where t.person = x.id), 0)) order by lower(x.name)), '[]'::jsonb)
+      from privat.personen x));
+end $$;
+
+create or replace function public.anmeldung_schalten(code text, offen boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform privat.nur_postfach(privat.wer(code));
+  update privat.einstellungen set anmeldung_offen = coalesce(offen, true);
+end $$;
+
+-- Liefert nur beim Zurücksetzen etwas: das neue Passwort zum Weitergeben.
+create or replace function public.benutzer_verwalten(code text, wen text, was text, wert text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  ich uuid := privat.wer(code);
+  p uuid;
+  neu text;
+begin
+  perform privat.nur_postfach(ich);
+  select id into p from privat.personen where lower(name) = lower(wen) for update;
+  if p is null then raise exception 'name_unbekannt'; end if;
+  if was = 'entfernen' then
+    if p = ich then raise exception 'nicht_erlaubt'; end if;
+    delete from privat.personen where id = p;
+  elsif was = 'umbenennen' then
+    begin
+      update privat.personen set name = privat.name_pruefen(wert) where id = p;
+    exception when unique_violation then raise exception 'name_vergeben'; end;
+  elsif was = 'passwort' then
+    neu := regexp_replace(right(gen_random_uuid()::text, 12), '(.{4})(.{4})(.{4})', '\1-\2-\3');
+    update privat.personen set passwort = privat.verschluesselt(neu) where id = p;
+    delete from privat.fehlversuche f where f.name = lower(wen);
+  else raise exception 'angaben_falsch'; end if;
+  return neu;
+end $$;
+
 create or replace function public.loeschen(code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -756,5 +943,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean), public.registrieren(text, text, text, text), public.anmelden(text, text, text), public.passwort_setzen(text, text, text), public.verwaltung(text), public.anmeldung_schalten(text, boolean), public.benutzer_verwalten(text, text, text, text) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean), public.registrieren(text, text, text, text), public.anmelden(text, text, text), public.passwort_setzen(text, text, text), public.verwaltung(text), public.anmeldung_schalten(text, boolean), public.benutzer_verwalten(text, text, text, text) to anon;

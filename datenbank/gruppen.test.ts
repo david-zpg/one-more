@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { PGlite } from "@electric-sql/pglite"
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto"
 import { beforeEach, describe, expect, it } from "vitest"
 
 const SQL = readFileSync("datenbank/schema.sql", "utf8").replaceAll("HIER_GRUPPENCODE", "TESTGRUPPE")
@@ -34,7 +35,7 @@ const namen = (g?: G) => g?.leute.map((p) => p.name)
 
 let a: string, b: string, c: string
 beforeEach(async () => {
-  db = new PGlite()
+  db = new PGlite({ extensions: { pgcrypto } })
   await db.exec("create role anon; create role authenticated;")
   await db.exec(SQL)
   await db.exec("create or replace function privat.heute() returns date language sql as $$ select date '2027-01-03' $$")

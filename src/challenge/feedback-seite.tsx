@@ -90,7 +90,7 @@ export function FeedbackSeite({ meine, onAktion, onZurueck }: { meine: Eigene[];
         </button>
       </form>
       <p className="leise">
-        Mitgeschickt werden dein Spitzname, dein Handytyp mit Browser und die App-Version. Lesen kann es nur, wer sich um die App kümmert.
+        Mitgeschickt werden dein Benutzername, dein Handytyp mit Browser und die App-Version. Lesen kann es nur, wer sich um die App kümmert.
       </p>
       {meine.length > 0 && (
         <section className="feedback">

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { abgleichen, abstand, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, neuerCode, platzieren, rufe, tagesstand, verbinde, zurufText, zurufWahl } from "./online"
+import { abgleichen, abstand, fehlerText, gesamtSumme, gruppeAusAdresse, gruppenziel, istWeg, ladeKonto, meldeAn, neuerCode, registriere, setzePasswort, platzieren, rufe, tagesstand, verbinde, zurufText, zurufWahl } from "./online"
 import type { Zeile } from "./online"
 
 const antwort = (status: number, body: unknown) =>
@@ -23,7 +23,7 @@ describe("rufe", () => {
 })
 
 it("fehlerText erklärt bekannte und unbekannte Fehler", () => {
-  expect(fehlerText(new Error("name_vergeben"))).toBe("Den Spitznamen gibt es schon. Nimm einen anderen.")
+  expect(fehlerText(new Error("name_vergeben"))).toBe("Den Benutzernamen gibt es schon. Nimm einen anderen.")
   expect(fehlerText(new Error("sonstwas"))).toBe("Das hat nicht geklappt. Versuch es gleich noch mal.")
 })
 
@@ -54,6 +54,26 @@ it("abgleichen schickt alle Tage, auch lange zurückliegende", async () => {
   await abgleichen("C", { start: "2027-01-01", tage: { "2027-01-01": 1, "2027-01-20": 20 } }, f)
   const [, init] = f.mock.calls[0] as unknown as [string, RequestInit]
   expect(JSON.parse(init.body as string)).toEqual({ code: "C", neu: { "2027-01-01": 1, "2027-01-20": 20 } })
+})
+
+describe("Konto", () => {
+  const inhalt = (f: ReturnType<typeof antwort>) => JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as object
+  it("registriert mit aufgeräumtem Namen und schickt die Einladung mit", async () => {
+    const f = antwort(204, undefined)
+    expect(await registriere("  Frau   Planke ", "probe-wort-1", "C", "E", f)).toEqual({ name: "Frau Planke", code: "C" })
+    expect(inhalt(f)).toEqual({ benutzer: "Frau Planke", passwort: "probe-wort-1", code: "C", einladung: "E" })
+  })
+  it("übernimmt beim Anmelden den Namen aus dem Konto", async () =>
+    expect(await meldeAn("bert", "probe-wort-1", "C", antwort(200, { name: "Bert" }))).toEqual({ name: "Bert", code: "C" }))
+  it("macht aus einem gemeldeten Fehler einen richtigen", async () => {
+    await expect(meldeAn("Bert", "x", "C", antwort(200, { fehler: "anmeldung_falsch" }))).rejects.toThrow("anmeldung_falsch")
+    await expect(setzePasswort("C", "x", "probe-wort-1", antwort(200, { fehler: "zu_oft" }))).rejects.toThrow("zu_oft")
+    expect(await setzePasswort("C", "", "probe-wort-1", antwort(200, {}))).toBeUndefined()
+  })
+  it("erklärt die Fehler verständlich", () => {
+    for (const x of ["anmeldung_falsch", "zu_oft", "passwort_ungueltig", "name_unerlaubt", "anmeldung_zu"])
+      expect(fehlerText(new Error(x)), x).not.toBe(fehlerText(new Error("sonstwas")))
+  })
 })
 
 it("neuerCode ist jedes Mal anders und gut lesbar", () => {
