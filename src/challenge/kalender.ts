@@ -1,4 +1,4 @@
-import { ERSTER_TAG, TAGE, tagesListe } from "./tage"
+import { ERSTER_TAG, istGut, TAGE, tagesListe } from "./tage"
 import type { Datum, Stand } from "./tage"
 
 export type TagArt = "ja" | "teil" | "nein" | "heute" | "kommt" | "frei"
@@ -16,7 +16,7 @@ export function monate(stand: Stand, heute: Datum): Monat[] {
     const name = monatsname.format(d)
     if (r.at(-1)?.name !== name) r.push({ name, leer: (d.getUTCDay() + 6) % 7, tage: [] })
     const n = stand.tage[datum] ?? 0
-    const art = aus ? "frei" : datum > heute ? "kommt" : n > i ? "ja" : datum === heute ? "heute" : n > 0 ? "teil" : "nein"
+    const art = aus ? "frei" : datum > heute ? "kommt" : n > i || istGut(stand, datum) ? "ja" : datum === heute ? "heute" : n > 0 ? "teil" : "nein"
     // Nach dem ersten verpassten Tag zählt keiner mehr.
     if (art === "teil" || art === "nein") aus = true
     r.at(-1)!.tage.push({ datum, tag: d.getUTCDate(), art })

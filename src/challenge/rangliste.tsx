@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { level } from "./abzeichen"
+import { gutText } from "./gutschrift"
 import { nurGruppe } from "./gruppen"
 import type { MeineGruppe } from "./gruppen"
 import { GruppeNeu, GruppenSeite } from "./gruppen-seite"
@@ -197,6 +198,7 @@ export function Rangliste({ konto, heute, version, beispiel, gesendet, sorten, o
               {z.name}
               {z.ich && !beispiel && " (du)"}
               {nach === "serie" && heute >= ERSTER_TAG && <small>{tagesstand(z)}</small>}
+              {nach === "serie" && gutText(z.gut) && <small>{gutText(z.gut)}</small>}
               {nach === "gesamt" && (
                 <small>
                   Level {level(z.gesamt).nr}, {level(z.gesamt).name}

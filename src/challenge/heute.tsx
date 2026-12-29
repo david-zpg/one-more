@@ -39,9 +39,11 @@ type Props = {
   onZaehlen: () => void
   /** Neustart nach dem Ausscheiden. Liefert einen Fehlertext, wenn es nicht klappt. */
   onNeu: () => Promise<string>
+  /** Öffnet das Feedback; fehlt, wenn es das gerade nicht gibt. */
+  onAppSchuld?: () => void
 }
 
-export function Heute({ lage: l, zuruf, post, onPost, onZaehlen, onNeu }: Props) {
+export function Heute({ lage: l, zuruf, post, onPost, onZaehlen, onNeu, onAppSchuld }: Props) {
   const [titel, text] = texte(l)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
@@ -60,6 +62,11 @@ export function Heute({ lage: l, zuruf, post, onPost, onZaehlen, onNeu }: Props)
         <p role="alert" className="fehler">
           {fehler}
         </p>
+      )}
+      {l.phase === "aus" && onAppSchuld && (
+        <button className="neben links" onClick={onAppSchuld}>
+          War die App schuld? Erst melden
+        </button>
       )}
       {l.phase === "aus" && (
         <button

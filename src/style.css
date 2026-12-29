@@ -325,3 +325,8 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 .feedback { display: grid; gap: 10px; justify-items: start; }
 .feedback > .posten { width: 100%; }
 .feedback > .neben { padding: 0; }
+
+/* Einführung */
+.skizze .stufe { fill: var(--ja); }
+.skizze .luecke { fill: none; stroke: var(--ja); stroke-width: 3; stroke-dasharray: 6 5; }
+.skizze text.auf { fill: var(--grund); }

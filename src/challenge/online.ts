@@ -1,5 +1,6 @@
 import type { Best, BestZeile } from "./challenges"
 import type { FeedbackStand } from "./feedback"
+import type { GutPerson } from "./gutschrift"
 import type { MeineGruppe } from "./gruppen"
 import type { Satz } from "./saetze"
 import type { Training } from "./statistik"
@@ -26,6 +27,8 @@ export type Zeile = {
   woche?: number
   monat?: number
   satz?: number
+  /** Gutgeschriebene Tage, von Tag 1 an gezählt. */
+  gut?: number[]
 }
 type Holen = (url: string, init: RequestInit) => Promise<Response>
 
@@ -68,6 +71,7 @@ const FEHLER: Record<string, string> = {
   nicht_erlaubt: "Das darf nur, wer die Gruppe leitet oder die Challenge erstellt hat.",
   feedback_ungueltig: "Schreib einen Text mit höchstens 1000 Zeichen.",
   zu_viel_feedback: "Das war heute schon viel Feedback, danke! Morgen geht es weiter.",
+  tag_ungueltig: "Dieser Tag lässt sich nicht mehr gutschreiben. Öffne die Seite noch mal.",
   name_unbekannt: "Diese Person ist nicht mehr dabei.",
   zu_viele: "Gerade melden sich sehr viele an. Versuch es in einer Stunde noch mal.",
   kein_netz: "Keine Verbindung. Prüfe dein Internet und versuch es noch mal.",
@@ -99,7 +103,12 @@ export function verbinde(handy: Stand, konto: Stand): Stand {
   const tage = { ...konto.tage }
   for (const [d, n] of Object.entries(handy.tage))
     if (start && d >= start) tage[d] = Math.max(tage[d] ?? 0, n)
-  return { start, tage, ...(konto.versuche?.length && { versuche: konto.versuche }) }
+  return {
+    start,
+    tage,
+    ...(konto.versuche?.length && { versuche: konto.versuche }),
+    ...(konto.gutschriften?.length && { gutschriften: konto.gutschriften }),
+  }
 }
 
 /** Schickt die Tage vom Handy und bekommt den gemeinsamen Stand zurück. */
@@ -112,6 +121,8 @@ export const holeTraining = (code: string) => rufe<Training>("training", { code 
 export const holeGruppen = (code: string) => rufe<MeineGruppe[]>("gruppen", { code })
 
 export const holeFeedback = (code: string) => rufe<FeedbackStand>("feedback", { code })
+
+export const holeGutschriften = (code: string) => rufe<GutPerson[]>("gutschriften", { code })
 
 export const holeWettbewerbe = (code: string) => rufe<Wettbewerb[]>("wettbewerbe", { code })
 

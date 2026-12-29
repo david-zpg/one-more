@@ -14,6 +14,9 @@ import { bildInhalt } from "./bild"
 import { BildTeilen } from "./bild-ansicht"
 import { Challenges } from "./challenges-seite"
 import { ErinnerungWahl } from "./erinnerung-wahl"
+import { Einfuehrung } from "./einfuehrung"
+import type { GutPerson } from "./gutschrift"
+import { GutschriftSeite } from "./gutschrift-seite"
 import { hinweis } from "./feedback"
 import type { FeedbackAktion, FeedbackStand } from "./feedback"
 import { FeedbackSeite, Postfach } from "./feedback-seite"
@@ -28,7 +31,7 @@ import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeFeedback, holeGruppen, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeFeedback, holeGruppen, holeGutschriften, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { ladeSaetze, merke, ohneGesendete } from "./saetze"
@@ -46,6 +49,7 @@ const KONTO = "liegestuetze-365-konto"
 const BEST = "liegestuetze-365-best"
 const SAETZE = "liegestuetze-365-saetze"
 const ANSAGE = "liegestuetze-365-ansage"
+const EINFUEHRUNG = "liegestuetze-365-einfuehrung"
 const ZURUFE_AUS = "liegestuetze-365-zurufe"
 const KEINE_ZURUFE: Zurufe = { bekommen: [], gesendet: {} }
 /** Etwa fünf Minuten; danach wird nichts mehr für die Testdaten gemerkt. */
@@ -70,6 +74,7 @@ const BEISPIEL_LISTE: Zeile[] | undefined = BEISPIEL
         satz: Number(serie) - 4,
         heute: serie === 23,
         ich: name === "Du",
+        gut: name === "Frau Planke" ? [14] : [],
         aus: name === "Kniefrei" ? 20 : name === "Montagsheld" ? 13 : null,
       })
     )
@@ -124,6 +129,13 @@ const BEISPIEL_FEEDBACK: FeedbackStand | null = BEISPIEL
       meine: [{ id: "3", art: "idee", inhalt: "Mehr Töne zur Auswahl.", am: "2027-01-20T18:00:00Z", antwort: "Ist jetzt drin.", neu: true, erledigt: true }],
     }
   : null
+
+const BEISPIEL_GUT: GutPerson[] = BEISPIEL
+  ? [
+      { name: "Kniefrei", gut: [], offen: [{ datum: "2027-01-20", tag: 20, anzahl: 3, art: "luecke" }] },
+      { name: "Frau Planke", gut: [{ datum: "2027-01-14", tag: 14 }], offen: [] },
+    ]
+  : []
 
 const lies = (schluessel: string) => {
   try {
@@ -204,7 +216,7 @@ export function App() {
   const [gruppen, setGruppen] = useState(BEISPIEL_GRUPPEN)
   /** Bleibt null, solange der Online-Speicher noch kein Feedback kennt. */
   const [feedback, setFeedback] = useState(BEISPIEL_FEEDBACK)
-  const [unterseite, setUnterseite] = useState<"feedback" | "postfach" | null>(null)
+  const [unterseite, setUnterseite] = useState<"feedback" | "postfach" | "gutschrift" | null>(null)
   const [auswahl, setAuswahl] = useState<string | null>(null)
   /** Einladung aus der Adresse, bis sie beantwortet ist. */
   const [einladung, setEinladung] = useState(() => gruppeAusAdresse(location.hash))
@@ -217,6 +229,8 @@ export function App() {
   const [konto, setKonto] = useState<Konto | null>(() => (BEISPIEL ? null : ladeKonto(lies(KONTO))))
   const [neu, setNeu] = useState(false)
   const [anmelden, setAnmelden] = useState(!konto && !BEISPIEL)
+  /** Beim allerersten Öffnen, später über „Mein Jahr“. */
+  const [einfuehrung, setEinfuehrung] = useState(() => (BEISPIEL ? FRAGE === "einfuehrung" : !konto && ladeText(EINFUEHRUNG) !== "ja"))
   const [online, setOnline] = useState<"offen" | "ok" | "fehler" | "weg">("offen")
   const [version, setVersion] = useState(0)
 
@@ -257,10 +271,10 @@ export function App() {
         if (codeJetzt.current !== code) return
         setSaetze((s) => ohneGesendete(s, offen))
       }
-      const { start, tage, versuche } = await abgleichen(code, standJetzt.current)
+      const { start, tage, versuche, gutschriften } = await abgleichen(code, standJetzt.current)
       // Inzwischen abgemeldet oder gelöscht: Die Antwort gehört nicht mehr hierher.
       if (codeJetzt.current !== code) return
-      setStand((s) => verbinde(s, { start, tage, versuche }))
+      setStand((s) => verbinde(s, { start, tage, versuche, gutschriften }))
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
@@ -458,6 +472,16 @@ export function App() {
       />
     )
 
+  if (einfuehrung)
+    return (
+      <Einfuehrung
+        onFertig={() => {
+          setEinfuehrung(false)
+          schreib(EINFUEHRUNG, "ja")
+        }}
+      />
+    )
+
   if (anmelden)
     return (
       <Anmelden
@@ -637,6 +661,7 @@ export function App() {
             setReiter("Mein Jahr")
           }}
           zuruf={zurufeAus ? "" : zurufText(zurufe.bekommen)}
+          onAppSchuld={feedback ? () => { setUnterseite("feedback"); setReiter("Mein Jahr") } : undefined}
           onZaehlen={() => setAufbau({ art: null })}
           onNeu={async () => {
             if (code) {
@@ -699,6 +724,22 @@ export function App() {
       {reiter === "Mein Jahr" && unterseite === "postfach" && feedback?.postfach && (
         <Postfach alle={feedback.postfach} onAktion={tuFeedback} onZurueck={() => setUnterseite(null)} />
       )}
+      {reiter === "Mein Jahr" && unterseite === "gutschrift" && (
+        <GutschriftSeite
+          laden={() => (code ? holeGutschriften(code) : Promise.resolve(BEISPIEL_GUT))}
+          onGut={async (wen, datum, gut) => {
+            if (!code) return ""
+            try {
+              await rufe("tag_gutschreiben", { code, wen, datum, gut })
+            } catch (e) {
+              return fehlerText(e)
+            }
+            void abgleich()
+            return ""
+          }}
+          onZurueck={() => setUnterseite(null)}
+        />
+      )}
       {reiter === "Mein Jahr" && !unterseite && (
         <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
           {inhalt && (
@@ -719,6 +760,11 @@ export function App() {
               {feedback.postfach && (
                 <button className="neben" onClick={() => setUnterseite("postfach")}>
                   Postfach ({feedback.postfach.filter((p) => !p.erledigt).length} offen)
+                </button>
+              )}
+              {feedback.postfach && (
+                <button className="neben" onClick={() => setUnterseite("gutschrift")}>
+                  Tag gutschreiben
                 </button>
               )}
             </section>
@@ -759,6 +805,9 @@ export function App() {
               Anmelden und online speichern
             </button>
           )}
+          <button className="neben links" onClick={() => setEinfuehrung(true)}>
+            So funktioniert es
+          </button>
           <ErinnerungWahl />
           <h2>Zurufe von anderen</h2>
           <div className="umschalter">

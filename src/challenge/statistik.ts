@@ -1,5 +1,5 @@
 import type { Satz } from "./saetze"
-import { lage, TAGE, tagesListe } from "./tage"
+import { istGut, lage, TAGE, tagesListe } from "./tage"
 import type { Datum, Stand } from "./tage"
 import { plusTage } from "./wettbewerbe"
 
@@ -83,5 +83,6 @@ export function tagText(stand: Stand, datum: Datum, heute: Datum, training: Trai
   if (datum > heute) return `Ziel: ${liegestuetze(stufe)}`
   const t = training[datum]
   const text = `${n} von ${stufe} ${stufe === 1 ? "Liegestütz" : "Liegestützen"}`
+  if (istGut(stand, datum)) return `Gutgeschrieben, ${text}`
   return t ? `${text} in ${t.saetze} ${t.saetze === 1 ? "Satz" : "Sätzen"}, ${dauerText(t.dauer)}` : text
 }

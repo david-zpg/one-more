@@ -2,7 +2,8 @@
 export type Datum = string
 /** Ein beendeter Versuch: „aus“ ist der erste nicht geschaffte Tag. */
 export type Versuch = { start: Datum; aus: number }
-export type Stand = { start: Datum | null; tage: Record<Datum, number>; versuche?: Versuch[] }
+/** Gutschriften sind Tage, an denen die App schuld war. Sie gelten als geschafft, ohne Liegestütze. */
+export type Stand = { start: Datum | null; tage: Record<Datum, number>; versuche?: Versuch[]; gutschriften?: Datum[] }
 
 export const LEER: Stand = { start: null, tage: {} }
 export const ERSTER_TAG: Datum = "2027-01-01"
@@ -38,14 +39,17 @@ export type Lage =
       geschafft: boolean[]
     }
 
+export const istGut = (stand: Stand, d: Datum) => stand.gutschriften?.includes(d) ?? false
+
 export function lage(stand: Stand, heute: Datum): Lage {
   if (!stand.start && heute < ERSTER_TAG)
     return { phase: "vorher", nochTage: alsTag(ERSTER_TAG) - alsTag(heute) }
   const start = stand.start ?? heute
   const roh = Math.max(1, alsTag(heute) - alsTag(start) + 1)
   const tag = Math.min(roh, TAGE)
-  const zahlen = tagesListe(start, tag).map((d) => stand.tage[d] ?? 0)
-  const alle = zahlen.map((n, i) => n > i)
+  const liste = tagesListe(start, tag)
+  const zahlen = liste.map((d) => stand.tage[d] ?? 0)
+  const alle = zahlen.map((n, i) => n > i || istGut(stand, liste[i]))
   const frueher = Math.max(0, ...(stand.versuche ?? []).map((v) => v.aus - 1))
   const gesamt = Object.values(stand.tage).reduce((a, b) => a + b, 0)
   // Ein verpasster Tag beendet den Versuch. Nur heute ist noch offen.
@@ -89,7 +93,7 @@ export function plusEins(stand: Stand, heute: Datum): Stand {
 export function neuStart(stand: Stand, heute: Datum): Stand {
   const l = lage(stand, heute)
   if (l.phase !== "aus" || !stand.start) return stand
-  return { start: heute, tage: stand.tage, versuche: [...(stand.versuche ?? []), { start: stand.start, aus: l.tag }] }
+  return { ...stand, start: heute, versuche: [...(stand.versuche ?? []), { start: stand.start, aus: l.tag }] }
 }
 
 const istDatum = (d: unknown): d is Datum =>
@@ -106,7 +110,8 @@ export function lade(text: string | null): Stand {
       const versuche = Array.isArray(s.versuche)
         ? s.versuche.filter((v) => istDatum(v?.start) && Number.isInteger(v.aus))
         : []
-      return { start: s.start, tage: s.tage, ...(versuche.length && { versuche }) }
+      const gutschriften = Array.isArray(s.gutschriften) ? s.gutschriften.filter(istDatum) : []
+      return { start: s.start, tage: s.tage, ...(versuche.length && { versuche }), ...(gutschriften.length && { gutschriften }) }
     }
   } catch {
     // kaputte Daten: neu anfangen

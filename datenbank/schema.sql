@@ -95,6 +95,13 @@ create table if not exists privat.feedback (
   erledigt boolean not null default false
 );
 create index if not exists feedback_person on privat.feedback (person, am);
+-- Tage, an denen die App schuld war. Sie gelten als geschafft, Liegestütze kommen keine dazu.
+create table if not exists privat.gutschriften (
+  person uuid not null references privat.personen on delete cascade,
+  datum date not null,
+  primary key (person, datum)
+);
+alter table privat.gutschriften enable row level security;
 create table if not exists privat.postfach (person uuid primary key references privat.personen on delete cascade);
 alter table privat.feedback enable row level security;
 alter table privat.postfach enable row level security;
@@ -133,6 +140,7 @@ language sql stable set search_path = '' as $$
   select min(i) from generate_series(1, case when von is null then 0 else least(365, privat.heute() - von) end) i
   left join privat.tage t on t.person = wer and t.datum = von + (i - 1)
   where coalesce(t.anzahl, 0) < i
+    and not exists (select 1 from privat.gutschriften g where g.person = wer and g.datum = von + (i - 1))
 $$;
 
 -- Ohne Mitglieder verschwindet eine Gruppe. Fehlt die Leitung, übernimmt das älteste Mitglied.
@@ -242,7 +250,8 @@ begin
   return (
     select jsonb_build_object('name', x.name, 'start', x.start, 'tage',
       coalesce((select jsonb_object_agg(datum, anzahl) from privat.tage where person = p), '{}'::jsonb),
-      'versuche', coalesce((select jsonb_agg(jsonb_build_object('start', v.start, 'aus', v.aus) order by v.start) from privat.versuche v where v.person = p), '[]'::jsonb))
+      'versuche', coalesce((select jsonb_agg(jsonb_build_object('start', v.start, 'aus', v.aus) order by v.start) from privat.versuche v where v.person = p), '[]'::jsonb),
+      'gutschriften', coalesce((select jsonb_agg(g.datum order by g.datum) from privat.gutschriften g where g.person = p), '[]'::jsonb))
     from privat.personen x where x.id = p);
 end $$;
 
@@ -258,6 +267,8 @@ begin
         coalesce((select sum(anzahl) from privat.tage where person = x.id), 0) as gesamt,
         coalesce(h - x.start < 365 and (select t.anzahl from privat.tage t where t.person = x.id and t.datum = h) > h - x.start, false) as heute,
         z.tag, z.woche, z.monat,
+        coalesce((select jsonb_agg(g.datum - x.start + 1 order by g.datum) from privat.gutschriften g
+          where g.person = x.id and g.datum between x.start and x.start + 364), '[]'::jsonb) as gut,
         greatest((select b.wert from privat.bestwerte b where b.person = x.id and b.art = 'satz'),
           (select max(s.anzahl) from privat.saetze s where s.person = x.id), 0) as satz
       from privat.personen x
@@ -267,19 +278,19 @@ begin
           coalesce(sum(t.anzahl) filter (where t.datum >= date_trunc('month', h)::date), 0) as monat
         from privat.tage t where t.person = x.id and t.datum between h - 31 and h) z
     ), zeilen as (
-      select id, name, gesamt, tag, woche, monat, satz, aus, aus is null and heute as heute,
+      select id, name, gesamt, tag, woche, monat, satz, gut, aus, aus is null and heute as heute,
         case when coalesce(start, h) <= date '2027-01-01' then 'januar' else 'spaeter' end as gruppe,
         case when start is null then 0 when aus is not null then aus - 1
           else least(365, h - start) + heute::int end as serie
       from stand
       union all
       -- Wer neu gestartet ist, bleibt mit dem ersten Versuch in der Januar-Liste.
-      select s.id, s.name, s.gesamt, s.tag, s.woche, s.monat, s.satz, v.aus, false, 'januar', v.aus - 1
+      select s.id, s.name, s.gesamt, s.tag, s.woche, s.monat, s.satz, '[]'::jsonb, v.aus, false, 'januar', v.aus - 1
       from privat.versuche v join stand s on s.id = v.person where v.start <= date '2027-01-01'
     )
     select coalesce(jsonb_agg(jsonb_build_object(
       'name', name, 'gruppe', gruppe, 'serie', serie, 'gesamt', gesamt, 'heute', heute, 'aus', aus,
-      'tag', tag, 'woche', woche, 'monat', monat, 'satz', satz,
+      'tag', tag, 'woche', woche, 'monat', monat, 'satz', satz, 'gut', gut,
       'ich', id = p) order by lower(name), gruppe), '[]'::jsonb)
     from zeilen);
 end $$;
@@ -668,6 +679,75 @@ begin
   end if;
 end $$;
 
+-- Was sich gutschreiben lässt: die ersten fünf Lücken, der Tag vor dem eigenen Anfang
+-- und nach einem Neustart der Tag, an dem der Versuch davor endete.
+create or replace function privat.luecken(wer uuid) returns table (datum date, tag integer, anzahl integer, art text)
+language sql stable set search_path = '' as $$
+  with x as (select p.start as s, privat.heute() as h from privat.personen p where p.id = wer),
+  letzter as (select v.start, v.aus from privat.versuche v where v.person = wer order by v.start desc limit 1),
+  q as (
+    (select x.s + (i - 1) as datum, i as tag, 'luecke' as art
+      from x cross join lateral generate_series(1, least(365, x.h - x.s)) i
+      left join privat.tage t on t.person = wer and t.datum = x.s + (i - 1)
+      where x.s is not null and coalesce(t.anzahl, 0) < i
+        and not exists (select 1 from privat.gutschriften g where g.person = wer and g.datum = x.s + (i - 1))
+      order by i limit 5)
+    union all
+    select coalesce(x.s, x.h) - 1, 1, 'start' from x
+      where coalesce(x.s, x.h) > date '2027-01-01' and not exists (select 1 from letzter)
+    union all
+    select l.start + (l.aus - 1), l.aus, 'zurueck' from letzter l)
+  select q.datum, q.tag, coalesce(t.anzahl, 0), q.art
+  from q left join privat.tage t on t.person = wer and t.datum = q.datum
+$$;
+
+create or replace function public.gutschriften(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform privat.nur_postfach(privat.wer(code));
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'gut', g.liste, 'offen', o.liste) order by lower(x.name)), '[]'::jsonb)
+    from privat.personen x
+    cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('datum', y.datum,
+        'tag', y.datum - coalesce((select v.start from privat.versuche v where v.person = x.id and v.start <= y.datum and y.datum < x.start
+          order by v.start desc limit 1), x.start) + 1) order by y.datum), '[]'::jsonb) as liste
+      from privat.gutschriften y where y.person = x.id) g
+    cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('datum', l.datum, 'tag', l.tag, 'anzahl', l.anzahl, 'art', l.art)
+        order by l.datum), '[]'::jsonb) as liste
+      from privat.luecken(x.id) l) o
+    where g.liste <> '[]'::jsonb or o.liste <> '[]'::jsonb);
+end $$;
+
+create or replace function public.tag_gutschreiben(code text, wen text, datum date, gut boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare
+  d date := $3;
+  p uuid; a text; v date;
+begin
+  perform privat.nur_postfach(privat.wer(code));
+  select x.id into p from privat.personen x where lower(x.name) = lower(wen) for update;
+  if p is null then raise exception 'name_unbekannt'; end if;
+  if gut then
+    select l.art into a from privat.luecken(p) l where l.datum = d;
+    if a is null then raise exception 'tag_ungueltig'; end if;
+    if a = 'start' then
+      update privat.personen set start = d where id = p;
+    elsif a = 'zurueck' then
+      select x.start into v from privat.versuche x where x.person = p order by x.start desc limit 1;
+      delete from privat.versuche where person = p and start = v;
+      update privat.personen set start = v where id = p;
+    end if;
+    insert into privat.gutschriften values (p, d) on conflict do nothing;
+  else
+    delete from privat.gutschriften g where g.person = p and g.datum = d;
+    if not found then return; end if;
+    -- War es ein vorgezogener Anfang, gilt wieder der erste gezählte Tag.
+    update privat.personen set start = (select min(t.datum) from privat.tage t where t.person = p and t.datum > d)
+      where id = p and start = d and not exists (select 1 from privat.tage t where t.person = p and t.datum = d);
+  end if;
+end $$;
+
 create or replace function public.loeschen(code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -676,5 +756,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb), public.gutschriften(text), public.tag_gutschreiben(text, text, date, boolean) to anon;
