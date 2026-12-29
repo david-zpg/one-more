@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { Frame } from "../features/rep-counter/domain/types"
+import { fremderBrowser } from "../zaehlen/hilfe"
+import { BrowserWechsel, Startbildschirm, ZaehlTipps } from "../zaehlen/hilfe-ansicht"
 import { TestdatenTeilen } from "../zaehlen/testdaten"
 import { ANSAGEN, ladeAnsage, naechsteNr, pauseSeit, uhr, zusammenfassung } from "../zaehlen/satz"
 import type { Letzter } from "../zaehlen/satz"
@@ -13,6 +15,7 @@ import type { Art, Best, BestZeile } from "./challenges"
 import { bildInhalt } from "./bild"
 import { BildTeilen } from "./bild-ansicht"
 import { Challenges } from "./challenges-seite"
+import { DatenschutzSeite } from "./datenschutz"
 import { ErinnerungWahl } from "./erinnerung-wahl"
 import { Einfuehrung } from "./einfuehrung"
 import type { GutPerson } from "./gutschrift"
@@ -241,6 +244,8 @@ export function App() {
   const [anmelden, setAnmelden] = useState(BEISPIEL ? FRAGE === "anmelden" : !konto)
   /** Beim allerersten Öffnen, später über „Mein Jahr“. */
   const [einfuehrung, setEinfuehrung] = useState(() => (BEISPIEL ? FRAGE === "einfuehrung" : !konto && ladeText(EINFUEHRUNG) !== "ja"))
+  const [fremd, setFremd] = useState(() => (BEISPIEL && FRAGE === "fremd" ? "Safari" : fremderBrowser(navigator.userAgent)))
+  const [datenschutz, setDatenschutz] = useState(BEISPIEL && FRAGE === "datenschutz")
   const [online, setOnline] = useState<"offen" | "ok" | "fehler" | "weg">("offen")
   const [version, setVersion] = useState(0)
 
@@ -489,6 +494,8 @@ export function App() {
       />
     )
 
+  if (fremd) return <BrowserWechsel browser={fremd} onWeiter={() => setFremd(null)} />
+
   if (einfuehrung)
     return (
       <Einfuehrung
@@ -498,6 +505,8 @@ export function App() {
         }}
       />
     )
+
+  if (datenschutz) return <DatenschutzSeite onZurueck={() => setDatenschutz(false)} />
 
   if (anmelden)
     return (
@@ -548,6 +557,10 @@ export function App() {
           Beine.
         </p>
         <p className="leise">Das Kamerabild bleibt auf deinem Handy.</p>
+        <details className="daten">
+          <summary>Tipps, damit alles zählt</summary>
+          <ZaehlTipps />
+        </details>
         <section>
           <h2>Beim Zählen</h2>
           <div className="umschalter">
@@ -615,6 +628,12 @@ export function App() {
               ? `${wertText(challenge.art, ergebnis.wert)} ${challenge.einheit}`
               : `${saetze} in diesem Satz`}
         </h1>
+        {ergebnis.anzahl === 0 && (
+          <>
+            <p>Prüf das einmal, dann klappt es meistens:</p>
+            <ZaehlTipps />
+          </>
+        )}
         {challenge && ergebnis.anzahl > 0 && (
           <p>{ergebnis.wert ? challenge.name : `${challenge.name}: diesmal nicht geschafft. Gleich noch mal?`}</p>
         )}
@@ -857,6 +876,10 @@ export function App() {
           <button className="neben links" onClick={() => setEinfuehrung(true)}>
             So funktioniert es
           </button>
+          <button className="neben links" onClick={() => setDatenschutz(true)}>
+            Kontakt und Datenschutz
+          </button>
+          <Startbildschirm />
           <ErinnerungWahl />
           <h2>Zurufe von anderen</h2>
           <div className="umschalter">

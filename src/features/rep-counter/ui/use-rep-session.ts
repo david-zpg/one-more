@@ -26,6 +26,7 @@ export function useRepSession({ enabled, delegate, onFrame }: UseRepSessionOptio
   const [perf, setPerf] = useState<PerfSample | null>(null)
   const [lastEvents, setLastEvents] = useState<EngineEvent[]>([])
   const [grund, setGrund] = useState<WarnCode | null>(null)
+  const [geladen, setGeladen] = useState<number | null>(null)
   const [generation, setGeneration] = useState(0)
 
   const restart = useCallback(() => setGeneration((n) => n + 1), [])
@@ -44,12 +45,15 @@ export function useRepSession({ enabled, delegate, onFrame }: UseRepSessionOptio
     setLandmarks(null)
     setPerf(null)
     setGrund(null)
+    setGeladen(null)
 
     import("../infrastructure/create-session")
       .then(({ createSession }) =>
         createSession({
           video,
           delegate,
+          // Ganze Prozent reichen, sonst zeichnet die Seite hundertfach neu.
+          onLaden: (anteil) => !cancelled && setGeladen(Math.floor(anteil * 100) / 100),
           listeners: {
             onFrame: ({ frame, landmarks: next, events, snapshot: nextSnapshot }) => {
               onFrame?.(frame)
@@ -97,6 +101,7 @@ export function useRepSession({ enabled, delegate, onFrame }: UseRepSessionOptio
     perf,
     lastEvents,
     grund,
+    geladen,
     restart,
     getLandmarks,
     markRender,

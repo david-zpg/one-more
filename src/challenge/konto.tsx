@@ -1,26 +1,14 @@
 import { useState } from "react"
+import { DatenschutzSeite } from "./datenschutz"
 import { Kopf } from "./logo"
 import { fehlerText, istWeg, meldeAn, neuerCode, registriere, rufe, setzePasswort } from "./online"
 import type { Konto } from "./online"
 
-export function Datenschutz() {
-  return (
-    <details className="daten">
-      <summary>Was wird gespeichert?</summary>
-      <p>
-        Online gespeichert werden dein Benutzername, dein Passwort (verschlüsselt, niemand kann es lesen), dein Starttag, deine Liegestütze je Satz mit
-        Uhrzeit und Dauer, frühere Versuche, deine Rekorde, deine Challenges und wen du heute anfeuerst. Dazu kommt, in welchen Gruppen du bist und was du unter „Feedback geben“ schreibst, mit Handytyp, Browser und App-Version. Alle, die mitmachen, sehen deinen Benutzernamen, deine Serie,
-        deine Zahlen für Tag, Woche, Monat und gesamt, deinen besten Satz, deine Ergebnisse in den Challenges und ob du heute schon fertig oder ausgeschieden bist und ob dir ein Tag gutgeschrieben wurde. Eine Gruppe und ihre Mitglieder sieht nur, wer selbst drin ist oder die Einladung hat. Deinen
-        Zuruf sieht nur, wer ihn bekommt. Dein Feedback liest nur, wer sich um die App kümmert. Das Kamerabild bleibt immer auf deinem Handy.
-      </p>
-      <p>
-        Der Online-Speicher läuft bei Supabase, die Seite liegt bei GitHub. Beide sehen beim Aufrufen
-        technisch bedingt deine IP-Adresse. Unter „Mein Jahr“ kannst du dein Konto mit allen Daten
-        jederzeit löschen.
-      </p>
-    </details>
-  )
-}
+const Datenschutz = ({ onAuf }: { onAuf: () => void }) => (
+  <button type="button" className="neben links" onClick={onAuf}>
+    Kontakt und Datenschutz
+  </button>
+)
 
 const Fehler = ({ text }: { text: string }) =>
   text ? (
@@ -67,6 +55,7 @@ type AnmeldenProps = {
 
 export function Anmelden({ einladung, vorStart, onKonto, onSpaeter }: AnmeldenProps) {
   const [schonDabei, setSchonDabei] = useState(false)
+  const [daten, setDaten] = useState(false)
   const [name, setName] = useState("")
   const [passwort, setPasswort] = useState("")
   const [gruppe, setGruppe] = useState(einladung)
@@ -91,6 +80,9 @@ export function Anmelden({ einladung, vorStart, onKonto, onSpaeter }: AnmeldenPr
       setLaeuft(false)
     }
   }
+
+  // Hier statt in der App, damit schon Getipptes erhalten bleibt.
+  if (daten) return <DatenschutzSeite onZurueck={() => setDaten(false)} />
 
   return (
     <main className="blatt">
@@ -139,7 +131,7 @@ export function Anmelden({ einladung, vorStart, onKonto, onSpaeter }: AnmeldenPr
       ) : (
         <p className="leise">Mitmachen ab 18. Alle sehen deinen Benutzernamen, nimm also nicht deinen vollen Namen.</p>
       )}
-      <Datenschutz />
+      <Datenschutz onAuf={() => setDaten(true)} />
       <div className="unten">
         <button className="neben" onClick={onSpaeter}>
           Erst mal nur ausprobieren
@@ -281,7 +273,6 @@ export function KontoBereich({ konto, online, hatPasswort, onPasswort, onWeg }: 
         </>
       )}
       <Fehler text={fehler} />
-      <Datenschutz />
     </section>
   )
 }

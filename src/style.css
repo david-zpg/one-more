@@ -336,3 +336,16 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 .passwort input { padding-right: 112px; }
 .passwort .neben { position: absolute; right: 4px; top: calc(1.5em + 6px); height: 58px; padding: 0 12px; }
 .passwort small { color: var(--leise); }
+
+/* Hilfen */
+.schritte { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; text-align: left; font-size: 1.05rem; }
+.datenschutz section { display: grid; gap: 8px; }
+.buehne { position: relative; }
+.hilfe-knopf { position: absolute; right: 8px; bottom: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgb(2 15 31 / 0.8); color: #fff; font-weight: 600; }
+.hilfe-blatt { position: absolute; inset: 0; overflow: auto; padding: 14px 18px; display: grid; gap: 12px; align-content: start; background: rgb(2 15 31 / 0.94); color: #fff; }
+.hilfe-blatt button { position: sticky; bottom: 0; min-height: 44px; border-radius: 10px; background: #fff; color: var(--nacht); font-weight: 700; }
+.zaehlen.gestoppt { grid-template: 0 minmax(0, 1fr) / 100%; }
+.gestoppt .buehne { overflow: hidden; }
+.gestoppt .stand { padding-top: 28px; }
+.stand button + button { background: transparent; color: var(--nacht); }
+.kamerafehler { margin: auto; max-width: 28rem; min-height: 0; overflow: auto; display: grid; gap: 10px; }

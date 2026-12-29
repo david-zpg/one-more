@@ -6,7 +6,9 @@ import { SkeletonOverlay } from "../features/rep-counter/ui/skeleton-overlay"
 import { useRepSession } from "../features/rep-counter/ui/use-rep-session"
 import { haltWach, weiterNachPause } from "./geraet"
 import { uhr } from "./satz"
-import { hinweis, kameraFehler } from "./texte"
+import { kameraSchritte } from "./hilfe"
+import { ZaehlTipps } from "./hilfe-ansicht"
+import { hinweis, istGesperrt, kameraFehler } from "./texte"
 import type { Ton } from "./ton"
 
 /** Schultern, Ellenbogen, Handgelenke. */
@@ -39,7 +41,7 @@ type ZaehlenProps = {
 }
 
 export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onFertig }: ZaehlenProps) {
-  const { videoRef, status, error, snapshot, grund, perf, getLandmarks, markRender } = useRepSession({
+  const { videoRef, status, error, snapshot, grund, geladen, restart, perf, getLandmarks, markRender } = useRepSession({
     enabled: true,
     onFrame,
   })
@@ -106,6 +108,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onF
     }
   }, [videoRef])
 
+  const [hilfe, setHilfe] = useState(false)
   const video = videoRef.current
   const noch = ziel === null || art ? null : Math.max(0, ziel - summe)
   const anteil = stand
@@ -116,7 +119,7 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onF
       ? null
       : Math.min(1, summe / ziel)
   return (
-    <main className="zaehlen">
+    <main className={status === "error" ? "zaehlen gestoppt" : "zaehlen"}>
       <div className="buehne">
         <div className="spiegel">
           <video ref={videoRef} playsInline muted />
@@ -129,13 +132,33 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onF
             active={status === "running"}
           />
         </div>
+        {status === "running" && count === 0 && !hilfe && (
+          <button className="hilfe-knopf" onClick={() => setHilfe(true)}>
+            Es zählt nicht?
+          </button>
+        )}
+        {hilfe && count === 0 && (
+          <div className="hilfe-blatt">
+            <ZaehlTipps />
+            <button onClick={() => setHilfe(false)}>Schließen</button>
+          </div>
+        )}
       </div>
       <div className="stand">
-        {anteil !== null && (
+        {anteil !== null && status !== "error" && (
           <div className="fuellung" style={{ "--anteil": anteil } as React.CSSProperties} />
         )}
         {status === "error" ? (
-          <p role="alert">{kameraFehler(error)}</p>
+          <div className="kamerafehler">
+            <p role="alert">{kameraFehler(error)}</p>
+            {istGesperrt(error) && (
+              <ol className="schritte">
+                {kameraSchritte(navigator.userAgent).map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+            )}
+          </div>
         ) : (
           <>
             {!art && (
@@ -157,10 +180,11 @@ export function Zaehlen({ ton, onFrame, onRep, vorher, ziel, art, nr, pause, onF
               <p className="noch">{uhrText(art, stand, start === null ? null : Math.max(0, jetzt - start))}</p>
             )}
             <p className="hinweis" role="status">
-              {hinweis(status, state, grund)}
+              {hinweis(status, state, grund, geladen)}
             </p>
           </>
         )}
+        {status === "error" && <button onClick={restart}>Noch mal versuchen</button>}
         <button onClick={() => onFertig(status === "error" ? null : count, stand?.wert ?? null, reps.current)}>{status === "error" ? "Zurück" : "Fertig"}</button>
       </div>
     </main>

@@ -3,7 +3,7 @@ import { hinweis, kameraFehler } from "./texte"
 
 describe("kameraFehler", () => {
   it.each([
-    ["NotAllowedError", "Die Kamera ist gesperrt. Erlaube sie in den Browser-Einstellungen und lade die Seite neu."],
+    ["NotAllowedError", "Die Kamera ist gesperrt. So gibst du sie frei:"],
     ["NotFoundError", "Ich finde keine Kamera an diesem Gerät."],
     ["NotReadableError", "Eine andere App benutzt gerade die Kamera. Schließe sie und versuch es noch mal."],
   ])("erklärt %s", (name, text) => expect(kameraFehler(new DOMException("", name))).toBe(text))
@@ -40,4 +40,8 @@ describe("hinweis", () => {
     expect(hinweis("ended", "READY", null)).toBe("Die Kamera wurde unterbrochen. Tippe auf Fertig und starte neu."))
   it("zeigt beim Laden, dass die Kamera startet", () =>
     expect(hinweis("loading", "IDLE", null)).toBe("Kamera startet …"))
+  it("zeigt den Fortschritt, bis alles geladen ist", () => {
+    expect(hinweis("loading", "IDLE", null, 0.439)).toBe("Zähler lädt: 43 %. Beim ersten Mal dauert es etwas.")
+    expect(hinweis("loading", "IDLE", null, 1)).toBe("Kamera startet …")
+  })
 })

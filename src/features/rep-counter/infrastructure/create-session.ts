@@ -11,6 +11,8 @@ export type CreateSessionOptions = {
   /** Force a compute backend; default tries GPU first. */
   delegate?: Delegate
   listeners: SessionListeners
+  /** Anteil der geladenen Dateien, 0 bis 1. */
+  onLaden?: (anteil: number) => void
 }
 
 export type CreatedSession = { session: RepSession; dispose: () => void }
@@ -20,8 +22,9 @@ export async function createSession({
   video,
   delegate,
   listeners,
+  onLaden,
 }: CreateSessionOptions): Promise<CreatedSession> {
-  const detector = await createMediaPipeDetector(delegate)
+  const detector = await createMediaPipeDetector(delegate, onLaden)
   let source
   try {
     source = await createCameraSource(video)
