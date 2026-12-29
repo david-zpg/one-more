@@ -14,6 +14,9 @@ import { bildInhalt } from "./bild"
 import { BildTeilen } from "./bild-ansicht"
 import { Challenges } from "./challenges-seite"
 import { ErinnerungWahl } from "./erinnerung-wahl"
+import { hinweis } from "./feedback"
+import type { FeedbackAktion, FeedbackStand } from "./feedback"
+import { FeedbackSeite, Postfach } from "./feedback-seite"
 import { FARBEN, gemerkteFarbe, waehleFarbe } from "./farbe"
 import { Feier } from "./feier"
 import { gruppeZu } from "./gruppen"
@@ -25,7 +28,7 @@ import { Jahr } from "./jahr"
 import { Kalender } from "./kalender-ansicht"
 import { Anmelden, KontoBereich, NeuerCode } from "./konto"
 import { Kopf } from "./logo"
-import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeGruppen, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
+import { abgleichen, fehlerText, gruppeAusAdresse, holeBestwerte, holeFeedback, holeGruppen, holeTraining, holeWettbewerbe, holeZurufe, istWeg, ladeKonto, rufe, sendeSaetze, starteNeu, verbinde, zurufText } from "./online"
 import type { Konto, Zeile, Zurufe } from "./online"
 import { Rangliste } from "./rangliste"
 import { ladeSaetze, merke, ohneGesendete } from "./saetze"
@@ -112,6 +115,16 @@ const BEISPIEL_GRUPPEN: MeineGruppe[] | null = BEISPIEL
     ]
   : null
 
+const BEISPIEL_FEEDBACK: FeedbackStand | null = BEISPIEL
+  ? {
+      postfach: [
+        { id: "1", von: "Kniefrei", art: "problem", inhalt: "Bei mir zählt die App manchmal einen Liegestütz doppelt, wenn ich ganz langsam hochkomme.", geraet: "Pixel 9, Android 15, Chrome 131", version: "2026-12-29 abc1234", am: "2027-01-22T17:12:00Z", gelesen: false, antwort: null, erledigt: false },
+        { id: "2", von: "Frau Planke", art: "idee", inhalt: "Eine Übersicht für die ganze Woche wäre toll.", geraet: "iPhone, iOS 18.1, Safari", version: "2026-12-29 abc1234", am: "2027-01-21T06:40:00Z", gelesen: true, antwort: "Gute Idee, kommt auf die Liste.", erledigt: false },
+      ],
+      meine: [{ id: "3", art: "idee", inhalt: "Mehr Töne zur Auswahl.", am: "2027-01-20T18:00:00Z", antwort: "Ist jetzt drin.", neu: true, erledigt: true }],
+    }
+  : null
+
 const lies = (schluessel: string) => {
   try {
     return localStorage.getItem(schluessel)
@@ -189,6 +202,9 @@ export function App() {
   const [training, setTraining] = useState(BEISPIEL_TRAINING)
   const [wettFehler, setWettFehler] = useState(false)
   const [gruppen, setGruppen] = useState(BEISPIEL_GRUPPEN)
+  /** Bleibt null, solange der Online-Speicher noch kein Feedback kennt. */
+  const [feedback, setFeedback] = useState(BEISPIEL_FEEDBACK)
+  const [unterseite, setUnterseite] = useState<"feedback" | "postfach" | null>(null)
   const [auswahl, setAuswahl] = useState<string | null>(null)
   /** Einladung aus der Adresse, bis sie beantwortet ist. */
   const [einladung, setEinladung] = useState(() => gruppeAusAdresse(location.hash))
@@ -248,12 +264,13 @@ export function App() {
       setOnline("ok")
       setVersion((v) => v + 1)
       // Beiwerk: Klappt das nicht, läuft der Rest trotzdem.
-      const [b, z, w, t, g] = await Promise.allSettled([
+      const [b, z, w, t, g, f] = await Promise.allSettled([
         holeBestwerte(code, bestJetzt.current),
         holeZurufe(code),
         holeWettbewerbe(code),
         holeTraining(code),
         holeGruppen(code),
+        holeFeedback(code),
       ])
       if (codeJetzt.current !== code) return
       if (b.status === "fulfilled") {
@@ -264,6 +281,7 @@ export function App() {
       if (z.status === "fulfilled") setZurufe(z.value)
       if (t.status === "fulfilled") setTraining(t.value)
       if (g.status === "fulfilled") setGruppen(g.value)
+      if (f.status === "fulfilled") setFeedback(f.value)
       setWettFehler(w.status === "rejected")
       if (w.status === "fulfilled") setWettbewerbe(w.value)
     } catch (e) {
@@ -349,6 +367,20 @@ export function App() {
         setGruppen(alle)
         if ("einladung" in angaben) setAuswahl(gruppeZu(alle, angaben.einladung)?.id ?? null)
       },
+      () => {}
+    )
+    return ""
+  }
+
+  const tuFeedback = async ({ fn, ...angaben }: FeedbackAktion) => {
+    if (!code) return ""
+    try {
+      await rufe(fn, { code, ...angaben })
+    } catch (e) {
+      return fehlerText(e)
+    }
+    await holeFeedback(code).then(
+      (f) => codeJetzt.current === code && setFeedback(f),
       () => {}
     )
     return ""
@@ -599,6 +631,11 @@ export function App() {
       {reiter === "Heute" && (
         <Heute
           lage={l}
+          post={hinweis(feedback)?.text ?? ""}
+          onPost={() => {
+            setUnterseite(hinweis(feedback)?.ziel ?? null)
+            setReiter("Mein Jahr")
+          }}
           zuruf={zurufeAus ? "" : zurufText(zurufe.bekommen)}
           onZaehlen={() => setAufbau({ art: null })}
           onNeu={async () => {
@@ -656,7 +693,13 @@ export function App() {
           onGruppe={tuGruppe}
         />
       )}
-      {reiter === "Mein Jahr" && (
+      {reiter === "Mein Jahr" && unterseite === "feedback" && feedback && (
+        <FeedbackSeite meine={feedback.meine} onAktion={tuFeedback} onZurueck={() => setUnterseite(null)} />
+      )}
+      {reiter === "Mein Jahr" && unterseite === "postfach" && feedback?.postfach && (
+        <Postfach alle={feedback.postfach} onAktion={tuFeedback} onZurueck={() => setUnterseite(null)} />
+      )}
+      {reiter === "Mein Jahr" && !unterseite && (
         <Jahr lage={l} best={best} besterTag={Math.max(0, ...Object.values(stand.tage))}>
           {inhalt && (
             <button className="neben links" onClick={() => setBildOffen(true)}>
@@ -666,6 +709,20 @@ export function App() {
           <Kalender stand={stand} heute={heute} training={trainingAlle} />
           <Statistik stand={stand} heute={heute} training={trainingAlle} />
           <AbzeichenListe alle={alleAbzeichen} />
+          {feedback && (
+            <section className="feedback">
+              <h2>Feedback</h2>
+              <p>Etwas klappt nicht oder du hast eine Idee?</p>
+              <button className="haupt" onClick={() => setUnterseite("feedback")}>
+                Feedback geben
+              </button>
+              {feedback.postfach && (
+                <button className="neben" onClick={() => setUnterseite("postfach")}>
+                  Postfach ({feedback.postfach.filter((p) => !p.erledigt).length} offen)
+                </button>
+              )}
+            </section>
+          )}
           {konto ? (
             <>
               {online === "fehler" && (
@@ -685,6 +742,8 @@ export function App() {
                   setZurufe(KEINE_ZURUFE)
                   setWettbewerbe(null)
                   setGruppen(null)
+                  setFeedback(null)
+                  setUnterseite(null)
                   setAuswahl(null)
                   setFrage(null)
                   setTraining({})
@@ -735,7 +794,7 @@ export function App() {
       )}
       <nav>
         {REITER.map((r) => (
-          <button key={r} aria-current={r === reiter ? "page" : undefined} onClick={() => setReiter(r)}>
+          <button key={r} aria-current={r === reiter ? "page" : undefined} onClick={() => { setReiter(r); setUnterseite(null) }}>
             {r}
           </button>
         ))}

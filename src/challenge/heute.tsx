@@ -33,12 +33,15 @@ function texte(l: Lage): [string, string] {
 type Props = {
   lage: Lage
   zuruf: string
+  /** Neues Feedback oder eine Antwort darauf. */
+  post: string
+  onPost: () => void
   onZaehlen: () => void
   /** Neustart nach dem Ausscheiden. Liefert einen Fehlertext, wenn es nicht klappt. */
   onNeu: () => Promise<string>
 }
 
-export function Heute({ lage: l, zuruf, onZaehlen, onNeu }: Props) {
+export function Heute({ lage: l, zuruf, post, onPost, onZaehlen, onNeu }: Props) {
   const [titel, text] = texte(l)
   const [laeuft, setLaeuft] = useState(false)
   const [fehler, setFehler] = useState("")
@@ -47,6 +50,11 @@ export function Heute({ lage: l, zuruf, onZaehlen, onNeu }: Props) {
       <h1>{titel}</h1>
       <p>{text}</p>
       {zuruf && <p className="zuruf">{zuruf}</p>}
+      {post && (
+        <button className="neben links" onClick={onPost}>
+          {post}
+        </button>
+      )}
       <Treppe lage={l} />
       {fehler && (
         <p role="alert" className="fehler">

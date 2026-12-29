@@ -311,3 +311,17 @@ h3 { margin: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 900; font-st
 /* Neues Abzeichen, Level oder Rekord springt kurz ins Bild. */
 .blatt .rekord { animation: plus 0.5s 0.15s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 @media (prefers-reduced-motion: reduce) { .blatt .rekord { animation: none; } }
+
+/* Feedback und Postfach */
+.felder textarea { width: 100%; padding: 12px; border: 2px solid var(--leise); border-radius: 12px; background: var(--flaeche); color: inherit; font: inherit; resize: vertical; }
+.felder textarea:focus-visible { outline: 3px solid var(--fokus); outline-offset: 1px; }
+.posten { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.posten li { display: grid; gap: 6px; padding: 14px; background: var(--flaeche); border-left: 6px solid var(--stufe); }
+.posten li.neu { border-left-color: var(--gruen); }
+.posten p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.posten small { color: var(--leise); overflow-wrap: anywhere; }
+.posten .antwort { padding-left: 12px; border-left: 2px solid var(--leise); }
+.danke { font-weight: 700; }
+.feedback { display: grid; gap: 10px; justify-items: start; }
+.feedback > .posten { width: 100%; }
+.feedback > .neben { padding: 0; }

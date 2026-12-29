@@ -43,7 +43,7 @@ export function abzeichen(l: Lage, best: Best, stand: Stand): Abzeichen[] {
     ...reihe("tag", r?.besterTag ?? 0, [100, 250, 500], (n) => `${n} an einem Tag`),
     ...reihe("satz", best.satz ?? 0, [25, 50, 100], (n) => `${n} in einem Satz`),
     { id: "doppelt", name: "Doppelte Stufe", ist: r?.doppelt ? 1 : 0, ziel: 1 },
-    { id: "comeback", name: "Zurückgekommen", ist: Math.min(7, r?.comeback ?? 0), ziel: 7 },
+    { id: "comeback", name: "Wieder da", ist: Math.min(7, r?.comeback ?? 0), ziel: 7 },
     ...reihe("minute", best.minute ?? 0, [30, 50], (n) => `${n} in 60 Sekunden`),
     ...reihe("pausenlos", best.pausenlos ?? 0, [50, 100], (n) => `${n} ohne Pause`),
     { id: "zeit50", name: "50 auf Zeit", ist: best.zeit50 ? 1 : 0, ziel: 1 },

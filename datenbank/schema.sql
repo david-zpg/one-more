@@ -81,6 +81,23 @@ create table if not exists privat.zurufe (
 -- Früher gab es nur vier Zurufe.
 alter table privat.zurufe drop constraint if exists zurufe_zuruf_check;
 alter table privat.zurufe add constraint zurufe_zuruf_check check (zuruf between 1 and 8);
+create table if not exists privat.feedback (
+  id uuid primary key,
+  person uuid not null references privat.personen on delete cascade,
+  art text not null,
+  inhalt text not null,
+  geraet text not null,
+  version text not null,
+  am timestamptz not null default now(),
+  gelesen boolean not null default false,
+  antwort text,
+  antwort_gelesen boolean not null default false,
+  erledigt boolean not null default false
+);
+create index if not exists feedback_person on privat.feedback (person, am);
+create table if not exists privat.postfach (person uuid primary key references privat.personen on delete cascade);
+alter table privat.feedback enable row level security;
+alter table privat.postfach enable row level security;
 alter table privat.bestwerte enable row level security;
 alter table privat.zurufe enable row level security;
 alter table privat.versuche enable row level security;
@@ -156,6 +173,18 @@ do $$ begin
   if 'HIER_GRUPPENCODE' <> 'HIER_' || 'GRUPPENCODE' then
     delete from privat.einstellungen;
     insert into privat.einstellungen values (privat.hash('HIER_GRUPPENCODE'));
+  end if;
+end $$;
+
+-- Wer die Rückmeldungen liest. Mit dem Platzhalter bleibt es, wie es ist.
+do $$
+declare p uuid;
+begin
+  if 'HIER_POSTFACH_NAME' <> 'HIER_' || 'POSTFACH_NAME' then
+    select id into p from privat.personen where lower(name) = lower('HIER_POSTFACH_NAME');
+    if p is null then raise exception 'Spitzname für das Postfach nicht gefunden'; end if;
+    delete from privat.postfach;
+    insert into privat.postfach values (p);
   end if;
 end $$;
 
@@ -570,6 +599,75 @@ begin
       from privat.zurufe z join privat.personen x on x.id = z.an where z.von = p and z.datum = h));
 end $$;
 
+-- Rückmeldungen aus der App. Lesen und beantworten kann sie nur, wem das Postfach gehört.
+create or replace function privat.nur_postfach(p uuid) returns void
+language plpgsql stable set search_path = '' as $$
+begin
+  if not exists (select 1 from privat.postfach where person = p) then raise exception 'nicht_erlaubt'; end if;
+end $$;
+
+create or replace function public.feedback_senden(code text, neu jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  i uuid; t text := btrim(neu->>'inhalt', E' \n\r\t');
+begin
+  begin i := (neu->>'id')::uuid; exception when others then raise exception 'angaben_falsch'; end;
+  if (i is not null and neu->>'art' in ('problem', 'idee', 'sonstiges') and length(t) between 1 and 1000) is not true then
+    raise exception 'feedback_ungueltig';
+  end if;
+  if exists (select 1 from privat.feedback where id = i and person = p) then return; end if;
+  if (select count(*) from privat.feedback where person = p and am > now() - interval '1 day') >= 20 then
+    raise exception 'zu_viel_feedback';
+  end if;
+  begin
+    insert into privat.feedback (id, person, art, inhalt, geraet, version)
+      values (i, p, neu->>'art', t, left(coalesce(neu->>'geraet', ''), 300), left(coalesce(neu->>'version', ''), 60));
+  exception when unique_violation then raise exception 'angaben_falsch'; end;
+end $$;
+
+create or replace function public.feedback(code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p uuid := privat.wer(code);
+begin
+  return jsonb_build_object(
+    'postfach', case when exists (select 1 from privat.postfach where person = p) then (
+      select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'von', x.name, 'art', f.art, 'inhalt', f.inhalt, 'geraet', f.geraet,
+        'version', f.version, 'am', f.am, 'gelesen', f.gelesen, 'antwort', f.antwort, 'erledigt', f.erledigt) order by f.am desc), '[]'::jsonb)
+      from (select * from privat.feedback order by erledigt, am desc limit 500) f join privat.personen x on x.id = f.person) end,
+    'meine', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'art', f.art, 'inhalt', f.inhalt, 'am', f.am,
+        'antwort', f.antwort, 'neu', f.antwort is not null and not f.antwort_gelesen, 'erledigt', f.erledigt) order by f.am desc), '[]'::jsonb)
+      from (select * from privat.feedback where person = p order by am desc limit 50) f));
+end $$;
+
+create or replace function public.feedback_bearbeiten(code text, welche uuid, was text, wert text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare t text := btrim(coalesce(wert, ''), E' \n\r\t');
+begin
+  perform privat.nur_postfach(privat.wer(code));
+  if was = 'antwort' then
+    if length(t) not between 1 and 1000 then raise exception 'feedback_ungueltig'; end if;
+    update privat.feedback set antwort = t, antwort_gelesen = false, gelesen = true where id = welche;
+  elsif was in ('erledigt', 'offen') then
+    update privat.feedback set erledigt = was = 'erledigt', gelesen = true where id = welche;
+  else raise exception 'angaben_falsch'; end if;
+end $$;
+
+-- Im Postfach gilt die Rückmeldung als gelesen, bei den Absendern die Antwort.
+create or replace function public.feedback_gelesen(code text, welche jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  p uuid := privat.wer(code);
+  l text[];
+begin
+  if jsonb_typeof(welche) is distinct from 'array' then raise exception 'angaben_falsch'; end if;
+  l := array(select jsonb_array_elements_text(welche));
+  update privat.feedback set antwort_gelesen = true where person = p and antwort is not null and id::text = any (l);
+  if exists (select 1 from privat.postfach where person = p) then
+    update privat.feedback set gelesen = true where id::text = any (l);
+  end if;
+end $$;
+
 create or replace function public.loeschen(code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -578,5 +676,5 @@ end $$;
 
 revoke all on all tables in schema privat from public, anon, authenticated;
 revoke all on all functions in schema privat from public, anon, authenticated;
-revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text) from public;
-grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text) to anon;
+revoke all on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb) from public;
+grant execute on function public.beitreten(text, text, text), public.abgleich(text, jsonb), public.rangliste(text), public.loeschen(text), public.bestwerte(text, jsonb), public.anfeuern(text, text, integer), public.zurufe(text), public.neustart(text), public.saetze(text, jsonb), public.wettbewerbe(text), public.erstellen(text, jsonb), public.mitmachen(text, uuid, boolean), public.entfernen(text, uuid), public.training(text), public.gruppen(text), public.einladung(text, text), public.gruppe_erstellen(text, uuid, text), public.gruppe_beitreten(text, text), public.gruppe_verlassen(text, uuid), public.gruppe_verwalten(text, uuid, text, text), public.feedback_senden(text, jsonb), public.feedback(text), public.feedback_bearbeiten(text, uuid, text, text), public.feedback_gelesen(text, jsonb) to anon;
